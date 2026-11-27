@@ -194,47 +194,6 @@
 
       <!-- Live Camera Analysis Section -->
       <section class="dashboard-card" id="liveCameraSection">
-            <!-- Existing webcam controls remain unchanged -->
-        </section>
-        <!-- IP CCTV Analysis Section -->
-        <section class="dashboard-card" id="cctvSection">
-            <div class="card-header">
-                <div class="card-title-group">
-                    <div class="card-title-icon" style="color: var(--accent-rose);">
-                        <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
-                    </div>
-                    <h2 class="card-title">IP CCTV Stream</h2>
-                    <span id="cctvLiveBadge" class="video-tag annotated" style="display:none;margin-left:8px;">● LIVE</span>
-                </div>
-            </div>
-            <div class="card-body">
-                <!-- CCTV Controls -->
-                <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap;align-items:center;">
-                    <input type="text" id="cctvUrlInput" placeholder="rtsp://host/stream" style="flex:2;min-width:200px;" />
-                    <input type="text" id="cctvNameInput" placeholder="Camera name (optional)" style="flex:1;min-width:150px;" />
-                    <button class="btn-primary" id="btnStartCCTV" style="flex:1;min-width:140px;">Start CCTV</button>
-                    <button class="btn-primary" id="btnStopCCTV" disabled style="flex:1;min-width:140px;background:var(--accent-rose);opacity:0.6;">Stop CCTV</button>
-                </div>
-                <!-- CCTV Status -->
-                <div id="cctvStatusBar" style="display:none;font-size:0.78rem;color:var(--text-muted);margin-bottom:10px;padding:6px 10px;background:rgba(255,255,255,0.03);border-radius:6px;border:1px solid var(--border-subtle);">
-                    <span id="cctvStatusText">Initializing...</span>
-                </div>
-                <!-- CCTV Error Banner -->
-                <div id="cctvErrorBanner" class="error-banner" style="display:none;">
-                    <div id="cctvErrorMessage">CCTV error.</div>
-                </div>
-                <!-- Live Feed Display -->
-                <div style="position:relative;width:100%;background:#0a0a0f;border-radius:8px;overflow:hidden;border:1px solid var(--border-subtle);min-height:200px;">
-                    <img id="cctvAnnotatedDisplay" style="width:100%;display:none;border-radius:8px;" alt="Annotated CCTV frame" />
-                    <div id="cctvPlaceholder" class="video-placeholder" style="min-height:200px;">
-                        <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
-                        <span>Enter RTSP URL and click "Start CCTV" to begin monitoring</span>
-                    </div>
-                </div>
-                <!-- Session ID Display -->
-                <div style="margin-top:8px;font-size:0.75rem;color:var(--text-muted);" id="cctvSessionInfo" hidden>Session ID: <span id="cctvSessionId"></span></div>
-            </div>
-        </section>
         <div class="card-header">
           <div class="card-title-group">
             <div class="card-title-icon" style="color: var(--accent-rose);">
@@ -304,6 +263,46 @@
 
           <!-- Live Per-Person Detection Cards -->
           <div id="camPeopleList" style="display:none;margin-top:10px;"></div>
+        </div>
+      </section>
+
+      <!-- IP CCTV Analysis Section -->
+      <section class="dashboard-card" id="cctvSection">
+        <div class="card-header">
+          <div class="card-title-group">
+            <div class="card-title-icon" style="color: var(--accent-rose);">
+              <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+            </div>
+            <h2 class="card-title">IP CCTV Stream</h2>
+            <span id="cctvLiveBadge" class="video-tag annotated" style="display:none;margin-left:8px;">● LIVE</span>
+          </div>
+        </div>
+        <div class="card-body">
+          <!-- CCTV Controls -->
+          <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap;align-items:center;">
+            <input type="text" id="cctvUrlInput" class="modal-input" placeholder="rtsp://host/stream" style="flex:2;min-width:200px;" />
+            <input type="text" id="cctvNameInput" class="modal-input" placeholder="Camera name (optional)" style="flex:1;min-width:150px;" />
+            <button class="btn-primary" id="btnStartCCTV" style="flex:1;min-width:140px;">Start CCTV</button>
+            <button class="btn-primary" id="btnStopCCTV" disabled style="flex:1;min-width:140px;background:var(--accent-rose);opacity:0.6;">Stop CCTV</button>
+          </div>
+          <!-- CCTV Status -->
+          <div id="cctvStatusBar" style="display:none;font-size:0.78rem;color:var(--text-muted);margin-bottom:10px;padding:6px 10px;background:rgba(255,255,255,0.03);border-radius:6px;border:1px solid var(--border-subtle);">
+            <span id="cctvStatusText">Initializing...</span>
+          </div>
+          <!-- CCTV Error Banner -->
+          <div id="cctvErrorBanner" class="error-banner" style="display:none;">
+            <div id="cctvErrorMessage">CCTV error.</div>
+          </div>
+          <!-- Live Feed Display -->
+          <div style="position:relative;width:100%;background:#0a0a0f;border-radius:8px;overflow:hidden;border:1px solid var(--border-subtle);min-height:200px;">
+            <img id="cctvAnnotatedDisplay" style="width:100%;display:none;border-radius:8px;" alt="Annotated CCTV frame" />
+            <div id="cctvPlaceholder" class="video-placeholder" style="min-height:200px;">
+              <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+              <span>Enter RTSP URL and click "Start CCTV" to begin monitoring</span>
+            </div>
+          </div>
+          <!-- Session ID Display -->
+          <div style="margin-top:8px;font-size:0.75rem;color:var(--text-muted);" id="cctvSessionInfo" hidden>Session ID: <span id="cctvSessionId"></span></div>
         </div>
       </section>
 
@@ -451,7 +450,21 @@
           </div>
         </div>
         <div class="incident-header-actions">
-          <button class="btn-refresh-incidents" id="btnRefreshIncidents" title="Refresh Incident Log">
+          <button
+            class="btn-evidence-review-cta"
+            id="btnOpenEvidenceReview"
+            type="button"
+            aria-expanded="false"
+            aria-controls="evidenceReviewPanel"
+            title="Open and view valid evidence screenshots saved in this installation"
+          >
+            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M4 6h8a2 2 0 012 2v8a2 2 0 01-2 2H4a2 2 0 01-2-2V8a2 2 0 012-2z"/>
+            </svg>
+            <span>View Saved Evidence</span>
+            <span class="evidence-count-badge" id="evidenceReviewBtnCount">0</span>
+          </button>
+          <button class="btn-refresh-incidents" id="btnRefreshIncidents" type="button" title="Refresh Incident Log">
             <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
             </svg>
@@ -461,15 +474,79 @@
       </div>
 
       <div class="card-body">
+        <!-- Collapsible Evidence-Backed Incident Review Panel (Hidden on initial page load) -->
+        <div class="evidence-review-panel" id="evidenceReviewPanel" style="display: none;">
+          <div class="evidence-review-header">
+            <div>
+              <h3 class="evidence-review-title">
+                Saved Evidence &amp; Active Review Queue
+                <span class="evidence-queue-count-pill" id="evidenceReviewQueueCount">0 eligible</span>
+              </h3>
+              <p class="evidence-review-subtitle">
+                Only incidents with verified, readable screenshots stored in approved evidence storage are persisted and eligible for Review &amp; Audit. Completed audits automatically move from the active pending queue into Audit History.
+              </p>
+            </div>
+            <div class="evidence-review-header-controls">
+              <button class="btn-refresh-incidents" id="btnRefreshEvidenceReview" type="button" title="Re-validate and refresh evidence-backed incidents">
+                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                </svg>
+                <span>Refresh</span>
+              </button>
+              <button class="btn-close-evidence-review" id="btnCloseEvidenceReview" type="button">
+                <span>Collapse</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="evidence-review-toolbar">
+            <div class="toolbar-group">
+              <label for="filterEvidenceReviewStatus">Status:</label>
+              <select id="filterEvidenceReviewStatus" class="select-incident-filter">
+                <option value="pending" selected>Pending Review (Active)</option>
+                <option value="history">Reviewed / Audit History</option>
+                <option value="reviewed">Reviewed (Confirmed)</option>
+                <option value="dismissed">Dismissed (False Alarm)</option>
+                <option value="all">All Saved Evidence</option>
+              </select>
+            </div>
+            <div class="toolbar-group">
+              <label for="filterEvidenceReviewBehaviour">Behaviour:</label>
+              <select id="filterEvidenceReviewBehaviour" class="select-incident-filter">
+                <option value="">All Behaviours</option>
+                <option value="Fight">Fight (Physical Altercation)</option>
+                <option value="Fall">Fall (Emergency Collapse)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="evidence-review-loading" id="evidenceReviewLoading" style="display: none;">
+            Validating evidence screenshots on disk and loading eligible incidents...
+          </div>
+
+          <div class="evidence-review-grid" id="evidenceReviewGrid"></div>
+
+          <div class="incidents-empty-placeholder" id="evidenceReviewEmpty" style="display: none;">
+            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+            </svg>
+            <p>No saved evidence available.</p>
+            <span class="subtext">Only valid, accessible evidence screenshots saved in this installation appear here. Missing, corrupted, or inaccessible files are excluded.</span>
+          </div>
+        </div>
+
         <!-- Incident Scope Switcher Bar -->
         <div class="incident-scope-bar" style="display: flex; gap: 10px; margin-bottom: 14px; align-items: center; flex-wrap: wrap;">
-          <button class="scope-btn active" id="btnScopeCurrentVideo" style="padding: 6px 14px; font-size: 0.8rem; font-weight: 600; border-radius: 6px; border: 1px solid var(--accent-rose); background: rgba(244, 63, 94, 0.15); color: #fda4af; cursor: pointer;">
+          <button class="scope-btn active" id="btnScopeCurrentVideo" type="button">
             ● Current Video (<span id="countCurrentVideoIncidents">0</span>)
           </button>
-          <button class="scope-btn" id="btnScopeHistorical" style="padding: 6px 14px; font-size: 0.8rem; font-weight: 500; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-card); color: var(--text-secondary); cursor: pointer;">
-            📁 All Historical Archive (<span id="countAllHistoricalIncidents">0</span>)
+          <button class="scope-btn" id="btnScopeHistorical" type="button">
+            ⚡ Active Pending Queue (<span id="countAllHistoricalIncidents">0</span>)
           </button>
-          <span style="margin-left: auto; font-size: 0.74rem; color: var(--text-muted);" id="incidentScopeNotice">Showing incidents for active video</span>
+          <button class="scope-btn" id="btnScopeReviewedHistory" type="button">
+            ✓ Audit History (<span id="countReviewedHistoryIncidents">0</span>)
+          </button>
+          <span style="margin-left: auto; font-size: 0.74rem; color: var(--text-muted);" id="incidentScopeNotice">Showing pending evidence-backed incidents for active video</span>
         </div>
 
         <!-- Filter Toolbar -->
@@ -477,10 +554,11 @@
           <div class="toolbar-group">
             <label for="filterIncidentStatus">Review Status:</label>
             <select id="filterIncidentStatus" class="select-incident-filter">
-              <option value="">All Statuses</option>
-              <option value="pending">Pending Review</option>
+              <option value="pending" selected>Pending Review (Active)</option>
+              <option value="history">Reviewed / Audit History</option>
               <option value="reviewed">Reviewed (Confirmed)</option>
               <option value="dismissed">Dismissed (False Alarm)</option>
+              <option value="audited">Audited</option>
             </select>
           </div>
 
@@ -556,15 +634,19 @@
             <!-- Left: Evidence Image Preview -->
             <div class="modal-evidence-panel">
               <div class="evidence-preview-wrapper" id="modalEvidenceWrapper">
-                <img id="modalEvidenceImg" src="" alt="Evidence Frame Screenshot" style="display: none;">
+                <img id="modalEvidenceImg" src="" alt="Evidence Frame Screenshot" style="display: none; cursor: zoom-in;">
                 <div class="evidence-placeholder-box" id="modalEvidencePlaceholder">
                   <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
                   </svg>
-                  <span>No screenshot captured for this frame</span>
+                  <span>No valid screenshot available for this incident</span>
                 </div>
               </div>
+              <div class="evidence-thumb-strip" id="modalEvidenceThumbStrip" style="display: none;"></div>
               <div class="evidence-caption" id="modalEvidenceCaption">Annotated Frame Capture (Click image to zoom)</div>
+              <div class="modal-evidence-warning" id="modalEvidenceRequiredWarning" style="display: none;">
+                Review is disabled because this incident has no valid, accessible evidence screenshot on disk.
+              </div>
             </div>
 
             <!-- Right: Event Meta & Audit Controls -->

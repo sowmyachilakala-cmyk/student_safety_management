@@ -100,7 +100,9 @@ class BehaviourTracker:
         """
         Returns 165 features or None
         """
-        if frame is None or frame.size == 0:
+        if frame is None or not isinstance(frame, np.ndarray) or frame.size == 0:
+            return None
+        if frame.ndim != 3 or frame.shape[2] != 3 or frame.shape[0] < 2 or frame.shape[1] < 2:
             return None
 
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
@@ -299,6 +301,9 @@ class BehaviourTracker:
             result["class_id"] = smoothed_id
             result["class_name"] = CLASS_NAMES[smoothed_id]
             result["risk_level"] = RISK_LEVEL[smoothed_id]
+            probs_map = result.get("probabilities")
+            if isinstance(probs_map, dict) and CLASS_NAMES[smoothed_id] in probs_map:
+                result["confidence"] = round(float(probs_map[CLASS_NAMES[smoothed_id]]), 4)
             return result
 
         return {

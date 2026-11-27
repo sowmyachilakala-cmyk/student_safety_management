@@ -8,6 +8,7 @@ Tests:
 - Tracking ID consistency and telemetry accuracy
 """
 
+import os
 import sys
 import time
 import requests
@@ -15,7 +16,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-BASE_URL = "http://127.0.0.1:8000"
+port = os.environ.get("PORT", "8050")
+BASE_URL = f"http://127.0.0.1:{port}"
 VIDEO_ID = "a94dc34536e4"
 SOURCE_VIDEO_PATH = Path("storage/uploads/a94dc34536e4_WhatsApp Video 2026-10-06 at 3.03.12 PM.mp4")
 OUTPUT_VIDEO_PATH = Path(f"storage/outputs/{VIDEO_ID}_annotated.mp4")

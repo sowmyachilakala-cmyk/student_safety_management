@@ -4,7 +4,7 @@ Student Safety Monitoring System — Unified Application Launcher
 Single-command launcher for the complete end-to-end application.
 - Sets up system paths and working directories.
 - Verifies model weights and assets.
-- Detects whether server is already active on port 8000.
+- Detects whether server is already active on the configured port (default 8050).
 - Automatically launches FastAPI and opens browser dashboard.
 """
 
@@ -23,6 +23,8 @@ import uvicorn
 ROOT_DIR = Path(__file__).resolve().parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
+
+from backend.app.config import DB_PATH, STORAGE_DIR, ensure_storage_directories
 
 # Ensure UTF-8 console output on Windows
 if sys.stdout and hasattr(sys.stdout, "reconfigure"):
@@ -64,7 +66,7 @@ def is_port_in_use(port: int, host: str = "127.0.0.1") -> bool:
         return s.connect_ex((host, port)) == 0
 
 
-def is_app_responding(port: int = 8000, host: str = "127.0.0.1") -> bool:
+def is_app_responding(port: int = 8050, host: str = "127.0.0.1") -> bool:
     """Checks if our FastAPI application is healthy on the given port."""
     try:
         url = f"http://{host}:{port}/api/health"
@@ -89,22 +91,44 @@ def open_browser_delayed(url: str, delay_sec: float = 1.5):
     t.start()
 
 
+def parse_arguments():
+    """Parses port and host arguments from CLI or environment."""
+    import argparse
+    parser = argparse.ArgumentParser(description="Student Safety Monitoring System Launcher")
+    parser.add_argument("positional_port", nargs="?", type=int, default=None,
+                        help="Optional port number (e.g. python run.py 8050)")
+    parser.add_argument("--port", "-p", type=int,
+                        default=int(os.environ.get("PORT", "8050")),
+                        help="Port to bind to (default: 8050 or PORT env var)")
+    parser.add_argument("--host", "-H", type=str,
+                        default=os.environ.get("HOST", "127.0.0.1"),
+                        help="Host to bind to (default: 127.0.0.1)")
+    return parser.parse_args()
+
+
 def main():
+    args = parse_arguments()
+    target_port = args.positional_port if args.positional_port is not None else args.port
+    target_host = args.host
+
     print("=" * 65)
     print("STUDENT SAFETY MONITORING SYSTEM — APPLICATION STARTUP")
     print("=" * 65)
-    print(f"Root Directory: {ROOT_DIR}")
+    print(f"Root Directory : {ROOT_DIR}")
+    ensure_storage_directories()
+    print(f"Local Storage  : {STORAGE_DIR}")
+    print(f"Local Database : {DB_PATH}")
 
     # 1. Verify models
     if not check_models_exist():
         print("[WARNING] Some model weights appear to be missing. Check weights/ folder.")
 
-    target_host = "127.0.0.1"
-    target_port = 8000
     dashboard_url = f"http://{target_host}:{target_port}/"
 
-    # 2. Check if server is already running
-    if is_port_in_use(target_port, target_host):
+    # 2. Check if server is already running or port is in use
+    attempts = 0
+    max_fallback_attempts = 10
+    while is_port_in_use(target_port, target_host) and attempts < max_fallback_attempts:
         if is_app_responding(target_port, target_host):
             print(f"[INFO] Student Safety Monitoring System is ALREADY RUNNING on {dashboard_url}!")
             print(f"[INFO] Opening dashboard in your default browser...")
@@ -118,8 +142,8 @@ def main():
             return
         else:
             print(f"[WARNING] Port {target_port} is occupied by another process.")
-            # Try port 8001 fallback
-            target_port = 8001
+            target_port += 1
+            attempts += 1
             dashboard_url = f"http://{target_host}:{target_port}/"
             print(f"[INFO] Binding to fallback port {target_port}...")
 
@@ -133,6 +157,7 @@ def main():
     try:
         uvicorn.run(
             "backend.app.main:app",
+            app_dir=str(ROOT_DIR),
             host=target_host,
             port=target_port,
             log_level="info",

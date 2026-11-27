@@ -52,10 +52,24 @@ document.addEventListener("DOMContentLoaded", () => {
   const emotionDistList = document.getElementById("emotionDistList");
 
   // Incident Management Elements
+  const btnOpenEvidenceReview = document.getElementById("btnOpenEvidenceReview");
+  const evidenceReviewBtnCount = document.getElementById("evidenceReviewBtnCount");
+  const evidenceReviewPanel = document.getElementById("evidenceReviewPanel");
+  const btnCloseEvidenceReview = document.getElementById("btnCloseEvidenceReview");
+  const btnRefreshEvidenceReview = document.getElementById("btnRefreshEvidenceReview");
+  const evidenceReviewQueueCount = document.getElementById("evidenceReviewQueueCount");
+  const filterEvidenceReviewStatus = document.getElementById("filterEvidenceReviewStatus");
+  const filterEvidenceReviewBehaviour = document.getElementById("filterEvidenceReviewBehaviour");
+  const evidenceReviewLoading = document.getElementById("evidenceReviewLoading");
+  const evidenceReviewGrid = document.getElementById("evidenceReviewGrid");
+  const evidenceReviewEmpty = document.getElementById("evidenceReviewEmpty");
+
   const btnScopeCurrentVideo = document.getElementById("btnScopeCurrentVideo");
   const btnScopeHistorical = document.getElementById("btnScopeHistorical");
+  const btnScopeReviewedHistory = document.getElementById("btnScopeReviewedHistory");
   const countCurrentVideoIncidents = document.getElementById("countCurrentVideoIncidents");
   const countAllHistoricalIncidents = document.getElementById("countAllHistoricalIncidents");
+  const countReviewedHistoryIncidents = document.getElementById("countReviewedHistoryIncidents");
   const incidentScopeNotice = document.getElementById("incidentScopeNotice");
 
   const incidentsTableBody = document.getElementById("incidentsTableBody");
@@ -69,11 +83,14 @@ document.addEventListener("DOMContentLoaded", () => {
   const incidentReviewModal = document.getElementById("incidentReviewModal");
   const modalCloseBtn = document.getElementById("modalCloseBtn");
   const btnModalCancel = document.getElementById("btnModalCancel");
+  const btnModalSave = document.getElementById("btnModalSave");
   const incidentReviewForm = document.getElementById("incidentReviewForm");
   const modalIncidentTitle = document.getElementById("modalIncidentTitle");
   const modalIncidentSubtitle = document.getElementById("modalIncidentSubtitle");
   const modalEvidenceImg = document.getElementById("modalEvidenceImg");
   const modalEvidencePlaceholder = document.getElementById("modalEvidencePlaceholder");
+  const modalEvidenceThumbStrip = document.getElementById("modalEvidenceThumbStrip");
+  const modalEvidenceRequiredWarning = document.getElementById("modalEvidenceRequiredWarning");
   const modalMetaBehaviour = document.getElementById("modalMetaBehaviour");
   const modalMetaConfidence = document.getElementById("modalMetaConfidence");
   const modalMetaTrackId = document.getElementById("modalMetaTrackId");
@@ -105,6 +122,10 @@ document.addEventListener("DOMContentLoaded", () => {
   let isProcessing = false;
   let activeReviewIncidentId = null;
   let activeLinkTrackId = null;
+  let activeLinkSessionId = null;
+  let activeLinkIncidentId = null;
+  let isEvidenceReviewOpen = false;
+  let evidenceReviewIncidents = [];
   let allLoadedIncidents = [];
   let incidentScope = "current"; // "current" | "historical"
   let latestTelemetryTimeline = {};
@@ -113,1929 +134,6 @@ document.addEventListener("DOMContentLoaded", () => {
   let trackFilterMode = "all"; // "all" | "risk"
 
   // Initialize
-  // ---------------------------------------------------------------------------
-  // Webcam handling – start/stop, frame loop, UI updates
-  // ---------------------------------------------------------------------------
-
-  // State for webcam control
-  const const webcamCtrl = {
-    stream: null,
-    running: false,
-    sessionId: null,
-    videoId: null,
-    loopHandle: null,
-    lastFrameTime: 0,
-    state: 'idle', // 'idle' | 'starting' | 'running' | 'stopping'
-    pendingStop: false,
-    currentFramePromise: null,
-    stopRetryAttempts: 0,
-  }; = {
-    stream: null,
-    running: false,
-    sessionId: null,
-    videoId: null,
-    loopHandle: null,
-    lastFrameTime: 0,
-  };
-
-  // Utility: strip dataURL prefix to get raw base64 string
-  function dataURLtoBase64(dataURL) {
-    const comma = dataURL.indexOf(',');
-    return comma >= 0 ? dataURL.slice(comma + 1) : dataURL;
-  }
-
-  // UI elements for the live‑camera section (added in index.html)
-  const btnStartCamera = document.getElementById('btnStartCamera');
-  const btnStopCamera = document.getElementById('btnStopCamera');
-  const camVideoStream = document.getElementById('camVideoStream');
-  const camCaptureCanvas = document.getElementById('camCaptureCanvas');
-  const camAnnotatedDisplay = document.getElementById('camAnnotatedDisplay');
-  const camPlaceholder = document.getElementById('camPlaceholder');
-  const camStatusBar = document.getElementById('camStatusBar');
-  const camStatusText = document.getElementById('camStatusText');
-  const camErrorBanner = document.getElementById('camErrorBanner');
-  const camErrorMessage = document.getElementById('camErrorMessage');
-  const camTelemetryBar = document.getElementById('camTelemetryBar');
-  const camFrameIdx = document.getElementById('camFrameIdx');
-  const camPeopleCount = document.getElementById('camPeopleCount');
-  const camTracksCount = document.getElementById('camTracksCount');
-  const camFps = document.getElementById('camFps');
-  const camIncidents = document.getElementById('camIncidents');
-  const camLiveBadge = document.getElementById('camLiveBadge');
-
-  function showCamError(msg) {
-    if (camErrorMessage) camErrorMessage.textContent = msg;
-    if (camErrorBanner) camErrorBanner.style.display = 'block';
-  }
-  function clearCamError() {
-    if (camErrorBanner) camErrorBanner.style.display = 'none';
-    if (camErrorMessage) camErrorMessage.textContent = '';
-  }
-
-  async function startWebcamSession() {
-    // Prevent duplicate starts
-    if (webcamCtrl.state !== 'idle') {
-        console.warn('Webcam start requested while not idle (state=' + webcamCtrl.state + ')');
-        return;
-    }
-    webcamCtrl.state = 'starting';
-    webcamCtrl.pendingStop = false;
-    clearCamError();
-    // Request camera permission
-    try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
-        webcamCtrl.stream = stream;
-        if (camVideoStream) {
-            camVideoStream.srcObject = stream;
-            camVideoStream.play();
-        }
-    } catch (e) {
-        showCamError('Camera permission denied or unavailable.');
-        webcamCtrl.state = 'idle';
-        return;
-    }
-
-    // UI preparation
-    if (camPlaceholder) camPlaceholder.style.display = 'none';
-    if (camAnnotatedDisplay) camAnnotatedDisplay.style.display = 'none';
-    if (camStatusBar) camStatusBar.style.display = 'block';
-    if (camTelemetryBar) camTelemetryBar.style.display = 'block';
-    if (btnStartCamera) btnStartCamera.disabled = true;
-    if (btnStopCamera) btnStopCamera.disabled = false;
-    if (camLiveBadge) camLiveBadge.style.display = 'inline-block';
-
-    // Start backend webcam session
-    try {
-        const res = await fetch('/api/webcam/start', { method: 'POST' // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
-        if (!res.ok) throw new Error('Backend start failed');
-        const data = await res.json();
-        webcamCtrl.sessionId = data.session_id;
-        webcamCtrl.videoId = data.video_id;
-    } catch (e) {
-        showCamError('Failed to start backend webcam session: ' + e.message);
-        await stopWebcamSession(); // cleanup UI
-        webcamCtrl.state = 'idle';
-        return;
-    }
-
-    // If stop was requested during start, handle immediately
-    if (webcamCtrl.pendingStop) {
-        webcamCtrl.state = 'stopping';
-        await stopWebcamSession();
-        webcamCtrl.state = 'idle';
-        return;
-    }
-
-    // Transition to running
-    webcamCtrl.state = 'running';
-    webcamCtrl.running = true;
-    webcamCtrl.lastFrameTime = 0;
-    processWebcamLoop();
-}
-    clearCamError();
-    // Request camera permission
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
-      const webcamCtrl = {
-    stream: null,
-    running: false,
-    sessionId: null,
-    videoId: null,
-    loopHandle: null,
-    lastFrameTime: 0,
-    state: 'idle', // 'idle' | 'starting' | 'running' | 'stopping'
-    pendingStop: false,
-    currentFramePromise: null,
-    stopRetryAttempts: 0,
-  };.stream = stream;
-      if (camVideoStream) {
-        camVideoStream.srcObject = stream;
-        camVideoStream.play();
-      }
-    } catch (e) {
-      showCamError('Camera permission denied or unavailable.');
-      return;
-    }
-
-    // UI preparation
-    if (camPlaceholder) camPlaceholder.style.display = 'none';
-    if (camAnnotatedDisplay) camAnnotatedDisplay.style.display = 'none';
-    if (camStatusBar) camStatusBar.style.display = 'block';
-    if (camTelemetryBar) camTelemetryBar.style.display = 'block';
-    if (btnStartCamera) btnStartCamera.disabled = true;
-    if (btnStopCamera) btnStopCamera.disabled = false;
-    if (camLiveBadge) camLiveBadge.style.display = 'inline-block';
-
-    // Start backend webcam session
-    try {
-      const res = await fetch('/api/webcam/start', { method: 'POST' // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
-      if (!res.ok) throw new Error('Backend start failed');
-      const data = await res.json();
-      const webcamCtrl = {
-    stream: null,
-    running: false,
-    sessionId: null,
-    videoId: null,
-    loopHandle: null,
-    lastFrameTime: 0,
-    state: 'idle', // 'idle' | 'starting' | 'running' | 'stopping'
-    pendingStop: false,
-    currentFramePromise: null,
-    stopRetryAttempts: 0,
-  };.sessionId = data.session_id;
-      const webcamCtrl = {
-    stream: null,
-    running: false,
-    sessionId: null,
-    videoId: null,
-    loopHandle: null,
-    lastFrameTime: 0,
-    state: 'idle', // 'idle' | 'starting' | 'running' | 'stopping'
-    pendingStop: false,
-    currentFramePromise: null,
-    stopRetryAttempts: 0,
-  };.videoId = data.video_id;
-    } catch (e) {
-      showCamError('Failed to start backend webcam session: ' + e.message);
-      await stopWebcamSession();
-      return;
-    }
-
-    const webcamCtrl = {
-    stream: null,
-    running: false,
-    sessionId: null,
-    videoId: null,
-    loopHandle: null,
-    lastFrameTime: 0,
-    state: 'idle', // 'idle' | 'starting' | 'running' | 'stopping'
-    pendingStop: false,
-    currentFramePromise: null,
-    stopRetryAttempts: 0,
-  };.running = true;
-    const webcamCtrl = {
-    stream: null,
-    running: false,
-    sessionId: null,
-    videoId: null,
-    loopHandle: null,
-    lastFrameTime: 0,
-    state: 'idle', // 'idle' | 'starting' | 'running' | 'stopping'
-    pendingStop: false,
-    currentFramePromise: null,
-    stopRetryAttempts: 0,
-  };.lastFrameTime = 0;
-    // Kick off the sequential processing loop
-    processWebcamLoop();
-  }
-
-  async function processWebcamLoop() {
-    // Ensure we are still in running state
-    if (webcamCtrl.state !== 'running') return;
-    const now = Date.now();
-    // Throttle to approx 5-6 fps
-    if (now - webcamCtrl.lastFrameTime < 180) {
-        webcamCtrl.loopHandle = requestAnimationFrame(processWebcamLoop);
-        return;
-    }
-    webcamCtrl.lastFrameTime = now;
-
-    // Capture frame
-    const video = camVideoStream;
-    const canvas = camCaptureCanvas;
-    if (!video || !canvas) {
-        showCamError('Video or canvas element missing.');
-        await stopWebcamSession();
-        return;
-    }
-    const ctx = canvas.getContext('2d');
-    canvas.width = video.videoWidth || 640;
-    canvas.height = video.videoHeight || 480;
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const dataURL = canvas.toDataURL('image/jpeg', 0.8);
-    const base64Img = dataURLtoBase64(dataURL);
-
-    // Send frame – track promise to avoid overlap
-    const framePromise = fetch('/api/webcam/frame', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ image: base64Img }),
-    })
-    .then(async res => {
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Frame processing error');
-        }
-        return res.json();
-    })
-    .then(payload => {
-        // Update UI with annotated frame and telemetry
-        if (payload.annotated_frame && camAnnotatedDisplay) {
-            camAnnotatedDisplay.src = 'data:image/jpeg;base64,' + payload.annotated_frame;
-            camAnnotatedDisplay.style.display = 'block';
-        }
-        if (camFrameIdx) camFrameIdx.textContent = payload.frame_idx || 0;
-        if (camPeopleCount) camPeopleCount.textContent = payload.people_count || 0;
-        if (camTracksCount) camTracksCount.textContent = payload.persistent_tracks || 0;
-        if (camFps) camFps.textContent = payload.processing_fps?.toFixed(1) || '0';
-        if (camIncidents) camIncidents.textContent = payload.total_incidents || 0;
-        if (camStatusText) camStatusText.textContent = `Running – frame ${payload.frame_idx}`;
-    })
-    .catch(async e => {
-        showCamError('Error processing frame: ' + e.message);
-        await stopWebcamSession();
-    })
-    .finally(() => {
-        // Clear the stored promise when settled
-        if (webcamCtrl.currentFramePromise === framePromise) {
-            webcamCtrl.currentFramePromise = null;
-        }
-    // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
-
-    // Store the in‑flight promise
-    webcamCtrl.currentFramePromise = framePromise;
-
-    // Schedule next iteration only if we are still running
-    webcamCtrl.loopHandle = requestAnimationFrame(processWebcamLoop);
-}
-
-    if (!const webcamCtrl = {
-    stream: null,
-    running: false,
-    sessionId: null,
-    videoId: null,
-    loopHandle: null,
-    lastFrameTime: 0,
-    state: 'idle', // 'idle' | 'starting' | 'running' | 'stopping'
-    pendingStop: false,
-    currentFramePromise: null,
-    stopRetryAttempts: 0,
-  };.running) return;
-    const now = Date.now();
-    // Simple throttle – aim for ~5‑6 fps (≈180 ms per frame)
-    if (now - const webcamCtrl = {
-    stream: null,
-    running: false,
-    sessionId: null,
-    videoId: null,
-    loopHandle: null,
-    lastFrameTime: 0,
-    state: 'idle', // 'idle' | 'starting' | 'running' | 'stopping'
-    pendingStop: false,
-    currentFramePromise: null,
-    stopRetryAttempts: 0,
-  };.lastFrameTime < 180) {
-      const webcamCtrl = {
-    stream: null,
-    running: false,
-    sessionId: null,
-    videoId: null,
-    loopHandle: null,
-    lastFrameTime: 0,
-    state: 'idle', // 'idle' | 'starting' | 'running' | 'stopping'
-    pendingStop: false,
-    currentFramePromise: null,
-    stopRetryAttempts: 0,
-  };.loopHandle = requestAnimationFrame(processWebcamLoop);
-      return;
-    }
-    const webcamCtrl = {
-    stream: null,
-    running: false,
-    sessionId: null,
-    videoId: null,
-    loopHandle: null,
-    lastFrameTime: 0,
-    state: 'idle', // 'idle' | 'starting' | 'running' | 'stopping'
-    pendingStop: false,
-    currentFramePromise: null,
-    stopRetryAttempts: 0,
-  };.lastFrameTime = now;
-
-    // Capture current video frame to a hidden canvas
-    const video = camVideoStream;
-    const canvas = camCaptureCanvas;
-    if (!video || !canvas) {
-      showCamError('Video or canvas element missing.');
-      await stopWebcamSession();
-      return;
-    }
-    const ctx = canvas.getContext('2d');
-    canvas.width = video.videoWidth || 640;
-    canvas.height = video.videoHeight || 480;
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const dataURL = canvas.toDataURL('image/jpeg', 0.8);
-    const base64Img = dataURLtoBase64(dataURL);
-
-    // Send frame to backend – sequential, awaiting the response before next loop iteration
-    try {
-      const res = await fetch('/api/webcam/frame', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ image: base64Img }),
-      // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.detail || 'Frame processing error');
-      }
-      const payload = await res.json();
-      // Show annotated frame
-      if (payload.annotated_frame && camAnnotatedDisplay) {
-        camAnnotatedDisplay.src = 'data:image/jpeg;base64,' + payload.annotated_frame;
-        camAnnotatedDisplay.style.display = 'block';
-      }
-      // Update telemetry UI
-      if (camFrameIdx) camFrameIdx.textContent = payload.frame_idx || 0;
-      if (camPeopleCount) camPeopleCount.textContent = payload.people_count || 0;
-      if (camTracksCount) camTracksCount.textContent = payload.persistent_tracks || 0;
-      if (camFps) camFps.textContent = payload.processing_fps?.toFixed(1) || '0';
-      if (camIncidents) camIncidents.textContent = payload.total_incidents || 0;
-      if (camStatusText) camStatusText.textContent = `Running – frame ${payload.frame_idx}`;
-    } catch (e) {
-      showCamError('Error processing frame: ' + e.message);
-      await stopWebcamSession();
-      return;
-    }
-
-    // Schedule next iteration (sequential – will wait for this async function to finish)
-    const webcamCtrl = {
-    stream: null,
-    running: false,
-    sessionId: null,
-    videoId: null,
-    loopHandle: null,
-    lastFrameTime: 0,
-    state: 'idle', // 'idle' | 'starting' | 'running' | 'stopping'
-    pendingStop: false,
-    currentFramePromise: null,
-    stopRetryAttempts: 0,
-  };.loopHandle = requestAnimationFrame(processWebcamLoop);
-  }
-
-  async function stopWebcamSession() {
-    // Transition state
-    if (webcamCtrl.state === 'idle' || webcamCtrl.state === 'stopping') {
-        // Already stopped or stopping
-        console.warn('Webcam stop requested but already in state ' + webcamCtrl.state);
-        return;
-    }
-    webcamCtrl.state = 'stopping';
-    // Prevent new frames
-    webcamCtrl.running = false;
-    if (webcamCtrl.loopHandle) cancelAnimationFrame(webcamCtrl.loopHandle);
-
-    // Wait for any in‑flight frame request to settle
-    if (webcamCtrl.currentFramePromise) {
-        try {
-            await webcamCtrl.currentFramePromise;
-        } catch (e) {
-            // ignore errors – they are already handled in the loop
-        }
-        webcamCtrl.currentFramePromise = null;
-    }
-
-    // Release MediaStream safely
-    if (webcamCtrl.stream) {
-        webcamCtrl.stream.getTracks().forEach(t => t.stop());
-        webcamCtrl.stream = null;
-    }
-
-    // UI reset
-    if (camVideoStream) camVideoStream.srcObject = null;
-    if (camAnnotatedDisplay) camAnnotatedDisplay.style.display = 'none';
-    if (camPlaceholder) camPlaceholder.style.display = 'block';
-    if (camStatusBar) camStatusBar.style.display = 'none';
-    if (camTelemetryBar) camTelemetryBar.style.display = 'none';
-    if (btnStartCamera) btnStartCamera.disabled = false;
-    if (btnStopCamera) btnStopCamera.disabled = true;
-    if (camLiveBadge) camLiveBadge.style.display = 'none';
-    clearCamError();
-
-    // Helper to actually call backend stop with retries
-    const attemptStop = async (attempt = 1) => {
-        if (!webcamCtrl.sessionId) return true; // nothing to stop on server
-        try {
-            const res = await fetch('/api/webcam/stop', { method: 'POST' // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
-            if (!res.ok) throw new Error('Backend stop failed');
-            return true;
-        } catch (e) {
-            console.warn('Webcam stop attempt ' + attempt + ' failed: ' + e.message);
-            if (attempt < 3) {
-                // exponential back‑off: 1s, 2s, 4s
-                const delay = Math.pow(2, attempt - 1) * 1000;
-                await new Promise(r => setTimeout(r, delay));
-                return await attemptStop(attempt + 1);
-            }
-            // after max attempts, show error UI but keep session IDs for manual retry
-            showCamError('Failed to finalize webcam session on server after multiple attempts.');
-            return false;
-        }
-    };
-
-    const stopped = await attemptStop();
-    // Clear session identifiers only if server confirmed stop
-    if (stopped) {
-        webcamCtrl.sessionId = null;
-        webcamCtrl.videoId = null;
-    }
-
-    webcamCtrl.state = 'idle';
-}
-
-    // Stop loop
-    const webcamCtrl = {
-    stream: null,
-    running: false,
-    sessionId: null,
-    videoId: null,
-    loopHandle: null,
-    lastFrameTime: 0,
-    state: 'idle', // 'idle' | 'starting' | 'running' | 'stopping'
-    pendingStop: false,
-    currentFramePromise: null,
-    stopRetryAttempts: 0,
-  };.running = false;
-    if (const webcamCtrl = {
-    stream: null,
-    running: false,
-    sessionId: null,
-    videoId: null,
-    loopHandle: null,
-    lastFrameTime: 0,
-    state: 'idle', // 'idle' | 'starting' | 'running' | 'stopping'
-    pendingStop: false,
-    currentFramePromise: null,
-    stopRetryAttempts: 0,
-  };.loopHandle) cancelAnimationFrame(const webcamCtrl = {
-    stream: null,
-    running: false,
-    sessionId: null,
-    videoId: null,
-    loopHandle: null,
-    lastFrameTime: 0,
-    state: 'idle', // 'idle' | 'starting' | 'running' | 'stopping'
-    pendingStop: false,
-    currentFramePromise: null,
-    stopRetryAttempts: 0,
-  };.loopHandle);
-    // Release MediaStream safely
-    if (const webcamCtrl = {
-    stream: null,
-    running: false,
-    sessionId: null,
-    videoId: null,
-    loopHandle: null,
-    lastFrameTime: 0,
-    state: 'idle', // 'idle' | 'starting' | 'running' | 'stopping'
-    pendingStop: false,
-    currentFramePromise: null,
-    stopRetryAttempts: 0,
-  };.stream) {
-      const webcamCtrl = {
-    stream: null,
-    running: false,
-    sessionId: null,
-    videoId: null,
-    loopHandle: null,
-    lastFrameTime: 0,
-    state: 'idle', // 'idle' | 'starting' | 'running' | 'stopping'
-    pendingStop: false,
-    currentFramePromise: null,
-    stopRetryAttempts: 0,
-  };.stream.getTracks().forEach(t => t.stop());
-      const webcamCtrl = {
-    stream: null,
-    running: false,
-    sessionId: null,
-    videoId: null,
-    loopHandle: null,
-    lastFrameTime: 0,
-    state: 'idle', // 'idle' | 'starting' | 'running' | 'stopping'
-    pendingStop: false,
-    currentFramePromise: null,
-    stopRetryAttempts: 0,
-  };.stream = null;
-    }
-    // UI reset
-    if (camVideoStream) camVideoStream.srcObject = null;
-    if (camAnnotatedDisplay) camAnnotatedDisplay.style.display = 'none';
-    if (camPlaceholder) camPlaceholder.style.display = 'block';
-    if (camStatusBar) camStatusBar.style.display = 'none';
-    if (camTelemetryBar) camTelemetryBar.style.display = 'none';
-    if (btnStartCamera) btnStartCamera.disabled = false;
-    if (btnStopCamera) btnStopCamera.disabled = true;
-    if (camLiveBadge) camLiveBadge.style.display = 'none';
-    clearCamError();
-
-    // Finalize backend session if it was created
-    if (const webcamCtrl = {
-    stream: null,
-    running: false,
-    sessionId: null,
-    videoId: null,
-    loopHandle: null,
-    lastFrameTime: 0,
-    state: 'idle', // 'idle' | 'starting' | 'running' | 'stopping'
-    pendingStop: false,
-    currentFramePromise: null,
-    stopRetryAttempts: 0,
-  };.sessionId) {
-      try {
-        await fetch('/api/webcam/stop', { method: 'POST' // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
-      } catch (e) {
-        console.warn('Failed to finalize webcam session:', e);
-      }
-      const webcamCtrl = {
-    stream: null,
-    running: false,
-    sessionId: null,
-    videoId: null,
-    loopHandle: null,
-    lastFrameTime: 0,
-    state: 'idle', // 'idle' | 'starting' | 'running' | 'stopping'
-    pendingStop: false,
-    currentFramePromise: null,
-    stopRetryAttempts: 0,
-  };.sessionId = null;
-      const webcamCtrl = {
-    stream: null,
-    running: false,
-    sessionId: null,
-    videoId: null,
-    loopHandle: null,
-    lastFrameTime: 0,
-    state: 'idle', // 'idle' | 'starting' | 'running' | 'stopping'
-    pendingStop: false,
-    currentFramePromise: null,
-    stopRetryAttempts: 0,
-  };.videoId = null;
-    }
-  }
-
-  // Bind UI actions
-  if (btnStartCamera) btnStartCamera.addEventListener('click', startWebcamSession);
-  if (btnStopCamera) btnStopCamera.addEventListener('click', stopWebcamSession);
-
   checkSystemHealth();
   fetchSampleVideos();
   fetchIncidents();
@@ -2080,177 +178,12 @@ document.addEventListener('DOMContentLoaded', () => {
         btn.className = "sample-btn";
         btn.id = `sample-${sample.filename.replace(/[^a-zA-Z0-9]/g, "_")}`;
         btn.innerHTML = `
-          <span>${sample.filename}</span>
-          <span class="sample-specs">${sample.frames} frames · ${sample.fps} FPS · ${sample.duration_sec}s</span>
+          <span>${escapeHtml(sample.filename)}</span>
+          <span class="sample-specs">${escapeHtml(sample.frames)} frames · ${escapeHtml(sample.fps)} FPS · ${escapeHtml(sample.duration_sec)}s</span>
         `;
         btn.addEventListener("click", () => selectSampleVideo(sample.filename, btn));
         sampleButtonsContainer.appendChild(btn);
-      // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+      });
     } catch (err) {
       console.warn("Could not fetch sample videos:", err);
     }
@@ -2266,172 +199,7 @@ document.addEventListener('DOMContentLoaded', () => {
     showProcessing(true, `Selecting sample video: ${filename}...`);
 
     try {
-      const res = await fetch(`/api/use-sample/${filename}`, { method: "POST" // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+      const res = await fetch(`/api/use-sample/${encodeURIComponent(filename)}`, { method: "POST" });
       if (!res.ok) {
         const err = await res.json();
         throw new Error(err.detail || "Failed to select sample video.");
@@ -2440,6 +208,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const meta = await res.json();
       currentVideoId = meta.video_id;
       currentSessionId = null;
+      currentFPS = meta.fps || 25.0;
       currentFile = null;
 
       displayFileSelection({
@@ -2449,172 +218,7 @@ document.addEventListener('DOMContentLoaded', () => {
         fps: meta.fps,
         duration: meta.duration_sec,
         previewUrl: meta.preview_url,
-      // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+      });
 
       setVideoSource(videoPlayerInput, meta.preview_url, inputPlaceholder);
       resetAnnotatedPlayer();
@@ -2636,511 +240,16 @@ document.addEventListener('DOMContentLoaded', () => {
   // ==========================================================================
   dropzone.addEventListener("click", () => {
     if (!isProcessing) fileInput.click();
-  // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+  });
 
   dropzone.addEventListener("dragover", (e) => {
     e.preventDefault();
     if (!isProcessing) dropzone.classList.add("drag-over");
-  // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+  });
 
   dropzone.addEventListener("dragleave", () => {
     dropzone.classList.remove("drag-over");
-  // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+  });
 
   dropzone.addEventListener("drop", (e) => {
     e.preventDefault();
@@ -3150,343 +259,13 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       handleFileSelected(e.dataTransfer.files[0]);
     }
-  // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+  });
 
   fileInput.addEventListener("change", (e) => {
     if (e.target.files && e.target.files.length > 0) {
       handleFileSelected(e.target.files[0]);
     }
-  // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+  });
 
   btnRemoveFile.addEventListener("click", resetUploadState);
 
@@ -3495,10 +274,11 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll(".sample-btn").forEach(b => b.classList.remove("active"));
 
     const validExtensions = [".mp4", ".avi", ".mov", ".mkv", ".webm"];
-    const ext = file.name.substring(file.name.lastIndexOf(".")).toLowerCase();
+    const dotIdx = file.name.lastIndexOf(".");
+    const ext = dotIdx > 0 ? file.name.substring(dotIdx).toLowerCase() : "";
 
     if (!validExtensions.includes(ext)) {
-      showError(`Unsupported file format '${ext}'. Please choose an MP4, AVI, MOV, MKV, or WEBM video.`);
+      showError(`Unsupported file format '${ext || "(none)"}'. Please choose an MP4, AVI, MOV, MKV, or WEBM video.`);
       return;
     }
 
@@ -3518,172 +298,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const res = await fetch("/api/upload", {
         method: "POST",
         body: formData,
-      // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+      });
 
       if (!res.ok) {
         const err = await res.json();
@@ -3693,6 +308,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const meta = await res.json();
       currentVideoId = meta.video_id;
       currentSessionId = null;
+      currentFPS = meta.fps || 25.0;
 
       displayFileSelection({
         name: meta.filename,
@@ -3701,172 +317,7 @@ document.addEventListener('DOMContentLoaded', () => {
         fps: meta.fps,
         duration: meta.duration_sec,
         previewUrl: meta.preview_url,
-      // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+      });
 
       setVideoSource(videoPlayerInput, meta.preview_url, inputPlaceholder);
       resetAnnotatedPlayer();
@@ -3945,15 +396,16 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const url = maxFrames 
-      ? `/api/analyze/${currentVideoId}?max_frames=${maxFrames}`
-      : `/api/analyze/${currentVideoId}`;
+      ? `/api/analyze/${encodeURIComponent(currentVideoId)}?max_frames=${encodeURIComponent(maxFrames)}`
+      : `/api/analyze/${encodeURIComponent(currentVideoId)}`;
 
     const pollInterval = setInterval(async () => {
       try {
-        const progRes = await fetch(`/api/progress/${currentVideoId}`);
+        const progRes = await fetch(`/api/progress/${encodeURIComponent(currentVideoId)}`);
         if (progRes.ok) {
           const prog = await progRes.json();
           if (prog.status === "processing" && prog.total_frames > 0) {
+            processingAutoElapsed = false;
             const scopeLabel = isSample ? `Sample (${maxFrames}f)` : `Full Video`;
             progressStatusText.textContent = `Analyzing ${scopeLabel}: Frame ${prog.current_frame}/${prog.total_frames} (${prog.percent}%) · ${prog.fps} FPS`;
             if (progressBarFill) {
@@ -3965,172 +417,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }, 500);
 
     try {
-      const res = await fetch(url, { method: "POST" // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+      const res = await fetch(url, { method: "POST" });
       if (!res.ok) {
         const err = await res.json();
         throw new Error(err.detail || "Video analysis failed on server.");
@@ -4141,7 +428,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       const data = await res.json();
       currentSessionId = data.session_id;
-      currentFPS = data.processing_fps || 25.0;
+      currentFPS = data.video_fps || currentFPS || 25.0;
       renderAnalysisResults(data);
     } catch (err) {
       showError(err.message);
@@ -4154,172 +441,7 @@ document.addEventListener('DOMContentLoaded', () => {
         progressBarFill.style.width = "100%";
       }
     }
-  // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+  });
 
   // ==========================================================================
   // 5. Results & Telemetry Rendering (Simplified, Clutter-Free)
@@ -4373,172 +495,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const risk = (b.risk_level || "").toLowerCase();
         const cname = (b.class_name || "").toLowerCase();
         return risk === "high" || cname.includes("fight") || cname.includes("fall");
-      // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+      });
     }
 
     if (filtered.length === 0) {
@@ -4554,172 +511,7 @@ document.addEventListener('DOMContentLoaded', () => {
       filtered.forEach(person => {
         const card = createPersonTelemetryCard(person);
         trackedPersonsGrid.appendChild(card);
-      // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+      });
     }
   }
 
@@ -4730,172 +522,7 @@ document.addEventListener('DOMContentLoaded', () => {
       filterTracksAll.classList.add("active");
       if (filterTracksRisk) filterTracksRisk.classList.remove("active");
       renderTrackedPeopleGrid();
-    // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+    });
   }
 
   if (filterTracksRisk) {
@@ -4904,172 +531,7 @@ document.addEventListener('DOMContentLoaded', () => {
       filterTracksRisk.classList.add("active");
       if (filterTracksAll) filterTracksAll.classList.remove("active");
       renderTrackedPeopleGrid();
-    // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+    });
   }
 
   // Live Scrubber Synchronization on Video Playback
@@ -5087,172 +549,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (curFrame >= p.first_frame && curFrame <= p.last_frame) {
         activeNow++;
       }
-    // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+    });
 
     if (liveFramePeopleCount) {
       liveFramePeopleCount.textContent = `${activeNow} detected in frame`;
@@ -5337,28 +634,28 @@ document.addEventListener('DOMContentLoaded', () => {
       <!-- Compact Summary Header -->
       <div class="person-card-header">
         <div class="person-id-badge">
-          <span>${tidLabel}</span>
-          <span class="badge-pill ${badgeClass}">${badgeText}</span>
+          <span>${escapeHtml(tidLabel)}</span>
+          <span class="badge-pill ${escapeHtml(badgeClass)}">${escapeHtml(badgeText)}</span>
           ${riskBadge}
         </div>
         <div class="person-frames-meta">
-          Frame ${person.first_frame}–${person.last_frame} (${person.first_timestamp_sec}s–${person.last_timestamp_sec}s) · ${person.total_frames_tracked} frames
+          Frame ${escapeHtml(person.first_frame)}–${escapeHtml(person.last_frame)} (${escapeHtml(person.first_timestamp_sec)}s–${escapeHtml(person.last_timestamp_sec)}s) · ${escapeHtml(person.total_frames_tracked)} frames
         </div>
       </div>
 
       <!-- Compact Row: Behaviour & Emotion Quick Pills -->
       <div class="person-card-compact-row">
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-          <span class="prediction-tag ${bClassTag}" style="font-size:0.78rem;">● Body: ${bLabelText} (${bConfidenceText})</span>
-          <span class="prediction-tag ${eClassTag}" style="font-size:0.78rem;">● Face: ${eLabelText} (${isAvailable ? eConfidenceText : '—'})</span>
+          <span class="prediction-tag ${escapeHtml(bClassTag)}" style="font-size:0.78rem;">● Body: ${escapeHtml(bLabelText)} (${escapeHtml(bConfidenceText)})</span>
+          <span class="prediction-tag ${escapeHtml(eClassTag)}" style="font-size:0.78rem;">● Face: ${escapeHtml(eLabelText)} (${isAvailable ? escapeHtml(eConfidenceText) : '—'})</span>
         </div>
-        <button class="btn-track-toggle" id="btn-toggle-${person.track_id}">
+        <button class="btn-track-toggle" id="btn-toggle-${escapeHtml(person.track_id)}">
           <span>▼ Full Telemetry</span>
         </button>
       </div>
 
       <!-- Expandable Telemetry Details Accordion (Hidden by default) -->
-      <div class="person-card-details" id="details-${person.track_id}" style="display: none;">
+      <div class="person-card-details" id="details-${escapeHtml(person.track_id)}" style="display: none;">
         <!-- Branch 1: Body Behaviour -->
         <div class="branch-block">
           <div class="branch-title">
@@ -5404,172 +701,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const isExpanded = detailsContainer.style.display !== "none";
       detailsContainer.style.display = isExpanded ? "none" : "flex";
       btnToggle.innerHTML = isExpanded ? "<span>▼ Full Telemetry</span>" : "<span>▲ Collapse</span>";
-    // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+    });
 
     // Person Linkage Button Event
     const btnLink = card.querySelector(`#btn-link-person-${person.track_id}`);
@@ -5648,172 +780,7 @@ document.addEventListener('DOMContentLoaded', () => {
       console.warn("Annotated player error:", videoPlayerAnnotated.error);
       showError("The browser encountered an error decoding or playing the annotated output video.");
     }
-  // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+  });
 
   function resetAnnotatedPlayer() {
     setVideoSource(videoPlayerAnnotated, null, annotatedPlaceholder);
@@ -5821,6 +788,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   let processingTimer = null;
   let processingStart = 0;
+  let processingAutoElapsed = true;
 
   function showProcessing(show, text = "Processing...") {
     isProcessing = show;
@@ -5830,9 +798,11 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (show) {
       processingStart = Date.now();
+      processingAutoElapsed = true;
       progressStatusText.textContent = text;
       processingPanel.style.display = "block";
       processingTimer = setInterval(() => {
+        if (!processingAutoElapsed) return;
         const sec = Math.floor((Date.now() - processingStart) / 1000);
         progressStatusText.textContent = `${text} (${sec}s elapsed)`;
       }, 1000);
@@ -5852,8 +822,303 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // ==========================================================================
-  // 7. Incident Management & Review Log Logic (Scope-Filtered)
+  // 7. Incident Management & Evidence-Backed Review Log Logic
   // ==========================================================================
+
+  function escapeHtml(val) {
+    if (val === null || val === undefined) return "";
+    return String(val)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function formatIncidentCreatedAt(ts) {
+    if (!ts) return "—";
+    try {
+      return new Date(Number(ts) * 1000).toLocaleString();
+    } catch (e) {
+      return "—";
+    }
+  }
+
+  if (btnOpenEvidenceReview) {
+    btnOpenEvidenceReview.addEventListener("click", () => {
+      if (isEvidenceReviewOpen) {
+        closeEvidenceReview();
+      } else {
+        openEvidenceReview();
+      }
+    });
+  }
+
+  if (btnCloseEvidenceReview) {
+    btnCloseEvidenceReview.addEventListener("click", closeEvidenceReview);
+  }
+
+  if (btnRefreshEvidenceReview) {
+    btnRefreshEvidenceReview.addEventListener("click", () => {
+      fetchEvidenceReviewIncidents(true);
+      fetchIncidentStats();
+      showToast("Evidence-backed review queue refreshed.", "success");
+    });
+  }
+
+  if (filterEvidenceReviewStatus) {
+    filterEvidenceReviewStatus.addEventListener("change", () => fetchEvidenceReviewIncidents(false));
+  }
+
+  if (filterEvidenceReviewBehaviour) {
+    filterEvidenceReviewBehaviour.addEventListener("change", () => fetchEvidenceReviewIncidents(false));
+  }
+
+  function openEvidenceReview() {
+    isEvidenceReviewOpen = true;
+    if (evidenceReviewPanel) evidenceReviewPanel.style.display = "block";
+    if (btnOpenEvidenceReview) {
+      btnOpenEvidenceReview.classList.add("active");
+      btnOpenEvidenceReview.setAttribute("aria-expanded", "true");
+    }
+    fetchEvidenceReviewIncidents(false);
+  }
+
+  function closeEvidenceReview() {
+    isEvidenceReviewOpen = false;
+    if (evidenceReviewPanel) evidenceReviewPanel.style.display = "none";
+    if (btnOpenEvidenceReview) {
+      btnOpenEvidenceReview.classList.remove("active");
+      btnOpenEvidenceReview.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  function deduplicateIncidents(items) {
+    const seen = new Set();
+    const result = [];
+    for (const item of items || []) {
+      if (!item || !item.id || seen.has(item.id)) continue;
+      seen.add(item.id);
+      result.push(item);
+    }
+    return result;
+  }
+
+  async function fetchEvidenceReviewIncidents(forceRefresh = false) {
+    if (!isEvidenceReviewOpen) return;
+    if (evidenceReviewLoading) evidenceReviewLoading.style.display = "block";
+    if (evidenceReviewEmpty) evidenceReviewEmpty.style.display = "none";
+
+    try {
+      const params = new URLSearchParams();
+      const statusVal = (filterEvidenceReviewStatus && filterEvidenceReviewStatus.value) ? filterEvidenceReviewStatus.value : "pending";
+      const behVal = filterEvidenceReviewBehaviour ? filterEvidenceReviewBehaviour.value : "";
+      params.append("status", statusVal);
+      if (behVal) params.append("behaviour", behVal);
+      if (forceRefresh) params.append("refresh", "true");
+      params.append("limit", "100");
+
+      const res = await fetch(`/api/incidents/evidence-review?${params.toString()}`);
+      if (!res.ok) {
+        throw new Error("Could not load evidence-backed incidents from server.");
+      }
+      const data = await res.json();
+      const items = deduplicateIncidents(
+        (data.incidents || []).filter(i => i.has_evidence && i.evidence_url)
+      );
+      evidenceReviewIncidents = items;
+
+      if (evidenceReviewQueueCount) {
+        const total = typeof data.total_count === "number" ? data.total_count : items.length;
+        evidenceReviewQueueCount.textContent = `${total} eligible`;
+      }
+      renderEvidenceReviewCards(items);
+    } catch (err) {
+      console.warn("Could not fetch evidence-backed incidents:", err);
+      if (evidenceReviewGrid) evidenceReviewGrid.innerHTML = "";
+      if (evidenceReviewEmpty) {
+        evidenceReviewEmpty.style.display = "flex";
+        const msgEl = evidenceReviewEmpty.querySelector("p");
+        if (msgEl) msgEl.textContent = "Unable to load evidence-backed incidents right now.";
+      }
+    } finally {
+      if (evidenceReviewLoading) evidenceReviewLoading.style.display = "none";
+    }
+  }
+
+  function renderEvidenceReviewCards(incidents) {
+    if (!evidenceReviewGrid) return;
+    evidenceReviewGrid.innerHTML = "";
+
+    if (!incidents || incidents.length === 0) {
+      if (evidenceReviewEmpty) {
+        const msgEl = evidenceReviewEmpty.querySelector("p");
+        const curStatus = (filterEvidenceReviewStatus && filterEvidenceReviewStatus.value) || "pending";
+        const hasFilter = Boolean(
+          (curStatus && !["pending", "all"].includes(curStatus)) ||
+          (filterEvidenceReviewBehaviour && filterEvidenceReviewBehaviour.value)
+        );
+        if (msgEl) {
+          msgEl.textContent = hasFilter
+            ? "No saved evidence matches the selected filter."
+            : "No saved evidence available.";
+        }
+        evidenceReviewEmpty.style.display = "flex";
+      }
+      return;
+    }
+
+    if (evidenceReviewEmpty) evidenceReviewEmpty.style.display = "none";
+
+    incidents.forEach(inc => {
+      if (!inc.has_evidence || !inc.evidence_url) return;
+
+      const card = document.createElement("article");
+      card.className = "evidence-review-card";
+      card.dataset.incidentId = inc.id;
+
+      const evidenceItems = Array.isArray(inc.evidence_items) && inc.evidence_items.length > 0
+        ? inc.evidence_items
+        : [{ evidence_id: "primary", url: inc.evidence_url, frame_idx: inc.start_frame, timestamp_sec: inc.event_time_sec }];
+
+      const primaryUrl = evidenceItems[0].url || inc.evidence_url;
+      const confPct = Math.round((inc.confidence || 0) * 100);
+      const isFight = (inc.behaviour_label || "").toLowerCase().includes("fight");
+      const behBadgeClass = isFight ? "badge-event-fight" : "badge-event-fall";
+      const trackLabel = inc.track_display || (inc.track_id !== null && inc.track_id !== undefined ? `Track #${inc.track_id}` : "Untracked");
+      const canLinkPerson = Boolean(inc.has_evidence && inc.session_id && inc.track_id !== null && inc.track_id !== undefined && Number(inc.track_id) >= 0);
+
+      // Media block
+      const mediaBox = document.createElement("div");
+      mediaBox.className = "evidence-card-media";
+
+      const previewImg = document.createElement("img");
+      previewImg.className = "evidence-card-preview-img";
+      previewImg.src = primaryUrl;
+      previewImg.alt = `Evidence screenshot for ${inc.id}`;
+      previewImg.loading = "lazy";
+      previewImg.title = "Click to zoom evidence screenshot";
+      previewImg.addEventListener("click", () => openZoomModal(previewImg.src));
+      previewImg.addEventListener("error", () => {
+        previewImg.style.display = "none";
+        const fallback = document.createElement("div");
+        fallback.className = "evidence-card-fallback";
+        fallback.textContent = "Evidence file unavailable or disappeared on disk. Click Refresh to re-validate.";
+        mediaBox.appendChild(fallback);
+      });
+      mediaBox.appendChild(previewImg);
+      card.appendChild(mediaBox);
+
+      if (evidenceItems.length > 1) {
+        const strip = document.createElement("div");
+        strip.className = "evidence-thumb-strip";
+        evidenceItems.forEach((item, idx) => {
+          const thumbBtn = document.createElement("button");
+          thumbBtn.type = "button";
+          thumbBtn.className = `evidence-strip-item${idx === 0 ? " active" : ""}`;
+          thumbBtn.title = `Frame ${item.frame_idx ?? "?"} (${item.timestamp_sec ?? "?"}s)`;
+          const thumbImg = document.createElement("img");
+          thumbImg.src = item.url;
+          thumbImg.alt = `Evidence ${idx + 1}`;
+          thumbImg.loading = "lazy";
+          thumbImg.addEventListener("error", () => { thumbBtn.style.display = "none"; });
+          thumbBtn.appendChild(thumbImg);
+          thumbBtn.addEventListener("click", () => {
+            previewImg.style.display = "block";
+            previewImg.src = item.url;
+            strip.querySelectorAll(".evidence-strip-item").forEach(b => b.classList.remove("active"));
+            thumbBtn.classList.add("active");
+          });
+          strip.appendChild(thumbBtn);
+        });
+        card.appendChild(strip);
+      }
+
+      // Header badges: ID, Risk, Status
+      const topRow = document.createElement("div");
+      topRow.className = "evidence-card-top";
+      topRow.innerHTML = `
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span class="badge-inc-id">${escapeHtml(inc.id)}</span>
+          <span class="${behBadgeClass}">${escapeHtml((inc.behaviour_label || "").toUpperCase())} (${confPct}%)</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span class="badge-track-token">${escapeHtml(inc.risk_level || "High")} Risk</span>
+          <span class="badge-status-pill ${escapeHtml(inc.review_status)}">${escapeHtml(inc.review_status)}</span>
+        </div>
+      `;
+      card.appendChild(topRow);
+
+      // Metadata Grid
+      const metaGrid = document.createElement("div");
+      metaGrid.className = "evidence-card-meta-grid";
+      metaGrid.innerHTML = `
+        <div class="evidence-card-meta-item">
+          <span class="evidence-card-meta-label">Timestamp &amp; Span</span>
+          <span class="evidence-card-meta-value">${escapeHtml(inc.event_time_sec)}s · Frame ${escapeHtml(inc.start_frame)}–${escapeHtml(inc.end_frame)}</span>
+          <div style="font-size:0.68rem;color:var(--text-muted);margin-top:2px;">${escapeHtml(formatIncidentCreatedAt(inc.created_at))}</div>
+        </div>
+        <div class="evidence-card-meta-item">
+          <span class="evidence-card-meta-label">Source</span>
+          <span class="evidence-card-meta-value">${escapeHtml(inc.source_filename || "Video")}</span>
+          <div style="font-size:0.68rem;color:var(--text-muted);margin-top:2px;">ID: ${escapeHtml(inc.video_id || "—")}</div>
+        </div>
+        <div class="evidence-card-meta-item">
+          <span class="evidence-card-meta-label">Track &amp; Emotion</span>
+          <span class="evidence-card-meta-value">${escapeHtml(trackLabel)}</span>
+          <div style="font-size:0.68rem;color:var(--text-muted);margin-top:2px;">Face: ${escapeHtml(inc.associated_emotion || "Unavailable")}</div>
+        </div>
+        <div class="evidence-card-meta-item">
+          <span class="evidence-card-meta-label">Evidence Files</span>
+          <span class="evidence-card-meta-value">${evidenceItems.length} verified image${evidenceItems.length === 1 ? "" : "s"}</span>
+          <div style="font-size:0.68rem;color:var(--text-muted);margin-top:2px;">${inc.reviewed_by ? `By ${escapeHtml(inc.reviewed_by)}` : "Awaiting audit"}</div>
+        </div>
+      `;
+      card.appendChild(metaGrid);
+
+      if (inc.reviewer_notes) {
+        const notesEl = document.createElement("div");
+        notesEl.style.cssText = "font-size:0.75rem;color:var(--text-secondary);padding:6px 8px;border-radius:6px;background:rgba(15,23,42,0.35);";
+        notesEl.textContent = `Notes: ${inc.reviewer_notes}`;
+        card.appendChild(notesEl);
+      }
+
+      // Action buttons
+      const actionsRow = document.createElement("div");
+      actionsRow.className = "evidence-card-actions";
+
+      const btnViewImg = document.createElement("button");
+      btnViewImg.type = "button";
+      btnViewImg.className = "btn-secondary-sm";
+      btnViewImg.textContent = "View Image";
+      btnViewImg.title = "Open and inspect full-size saved evidence image";
+      btnViewImg.addEventListener("click", () => openZoomModal(previewImg.src));
+      actionsRow.appendChild(btnViewImg);
+
+      const btnReview = document.createElement("button");
+      btnReview.type = "button";
+      btnReview.className = "btn-action-review";
+      btnReview.textContent = inc.review_status === "pending" ? "Review & Audit" : "Update Review";
+      btnReview.addEventListener("click", () => openReviewModal(inc.id));
+      actionsRow.appendChild(btnReview);
+
+      if (canLinkPerson) {
+        const btnLink = document.createElement("button");
+        btnLink.type = "button";
+        btnLink.className = "btn-link-person";
+        btnLink.style.marginTop = "0";
+        btnLink.textContent = "Link Person";
+        btnLink.addEventListener("click", () => openLinkPersonModal(inc.track_id, {
+          sessionId: inc.session_id,
+          incidentId: inc.id,
+        }));
+        actionsRow.appendChild(btnLink);
+      }
+
+      card.appendChild(actionsRow);
+      evidenceReviewGrid.appendChild(card);
+    });
+  }
 
   if (btnScopeCurrentVideo) {
     btnScopeCurrentVideo.addEventListener("click", () => switchIncidentScope("current"));
@@ -5863,21 +1128,40 @@ document.addEventListener('DOMContentLoaded', () => {
     btnScopeHistorical.addEventListener("click", () => switchIncidentScope("historical"));
   }
 
+  if (btnScopeReviewedHistory) {
+    btnScopeReviewedHistory.addEventListener("click", () => switchIncidentScope("history"));
+  }
+
   function switchIncidentScope(scope) {
     incidentScope = scope;
+    if (btnScopeCurrentVideo) btnScopeCurrentVideo.classList.remove("active");
+    if (btnScopeHistorical) btnScopeHistorical.classList.remove("active");
+    if (btnScopeReviewedHistory) btnScopeReviewedHistory.classList.remove("active");
+
     if (scope === "current") {
-      btnScopeCurrentVideo.classList.add("active");
-      btnScopeHistorical.classList.remove("active");
+      if (btnScopeCurrentVideo) btnScopeCurrentVideo.classList.add("active");
+      if (filterIncidentStatus && ["history", "reviewed", "dismissed", "audited"].includes(filterIncidentStatus.value)) {
+        filterIncidentStatus.value = "pending";
+      }
       if (incidentScopeNotice) {
-        incidentScopeNotice.textContent = currentVideoId 
-          ? `Showing incidents for active video (${currentVideoId})`
-          : `Showing current video incidents (None loaded)`;
+        const activeId = currentVideoId || window._activeCamVideoId || null;
+        incidentScopeNotice.textContent = activeId
+          ? `Showing pending evidence-backed incidents for active stream (${activeId})`
+          : `Showing current video pending incidents (None loaded)`;
+      }
+    } else if (scope === "history") {
+      if (btnScopeReviewedHistory) btnScopeReviewedHistory.classList.add("active");
+      if (filterIncidentStatus) filterIncidentStatus.value = "history";
+      if (incidentScopeNotice) {
+        incidentScopeNotice.textContent = "Audit History: previously reviewed incidents & preserved evidence";
       }
     } else {
-      btnScopeHistorical.classList.add("active");
-      btnScopeCurrentVideo.classList.remove("active");
+      if (btnScopeHistorical) btnScopeHistorical.classList.add("active");
+      if (filterIncidentStatus && ["history", "reviewed", "dismissed", "audited"].includes(filterIncidentStatus.value)) {
+        filterIncidentStatus.value = "pending";
+      }
       if (incidentScopeNotice) {
-        incidentScopeNotice.textContent = "Showing all historical incidents across all sessions";
+        incidentScopeNotice.textContent = "Showing all pending evidence-backed incidents awaiting Review & Audit";
       }
     }
     fetchIncidents();
@@ -5885,23 +1169,35 @@ document.addEventListener('DOMContentLoaded', () => {
 
   async function fetchIncidents() {
     try {
-      const statusVal = filterIncidentStatus ? filterIncidentStatus.value : "";
+      const defaultStatus = incidentScope === "history" ? "history" : "pending";
+      const statusVal = (filterIncidentStatus && filterIncidentStatus.value) ? filterIncidentStatus.value : defaultStatus;
       const behVal = filterIncidentBehaviour ? filterIncidentBehaviour.value : "";
 
       const params = new URLSearchParams();
-      if (statusVal) params.append("status", statusVal);
+      params.append("status", statusVal);
+      params.append("evidence_only", "true");
       if (behVal) params.append("behaviour", behVal);
       params.append("limit", "100");
 
-      // Scope filtering: if scope is 'current', filter by active video
-      if (incidentScope === "current" && currentVideoId) {
-        params.append("video_id", currentVideoId);
+      // Scope filtering: if scope is 'current', require an active video/live stream ID
+      // so saved historical incidents & evidence are not loaded automatically on load.
+      const activeScopedVideoId = currentVideoId || window._activeCamVideoId || null;
+      if (incidentScope === "current") {
+        if (!activeScopedVideoId) {
+          allLoadedIncidents = [];
+          filterAndRenderLocal();
+          updateScopeBadgeCounts();
+          return;
+        }
+        params.append("video_id", activeScopedVideoId);
       }
 
       const res = await fetch(`/api/incidents?${params.toString()}`);
       if (!res.ok) return;
       const data = await res.json();
-      allLoadedIncidents = data.incidents || [];
+      allLoadedIncidents = deduplicateIncidents(
+        (data.incidents || []).filter(i => i.has_evidence && i.evidence_url)
+      );
       filterAndRenderLocal();
 
       updateScopeBadgeCounts();
@@ -5912,8 +1208,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   async function updateScopeBadgeCounts() {
     try {
-      if (currentVideoId && countCurrentVideoIncidents) {
-        const r1 = await fetch(`/api/incidents?video_id=${currentVideoId}&limit=1`);
+      const activeScopedVideoId = currentVideoId || window._activeCamVideoId || null;
+      if (activeScopedVideoId && countCurrentVideoIncidents) {
+        const r1 = await fetch(`/api/incidents?video_id=${encodeURIComponent(activeScopedVideoId)}&status=pending&evidence_only=true&limit=1`);
         if (r1.ok) {
           const d1 = await r1.json();
           countCurrentVideoIncidents.textContent = d1.total_count || 0;
@@ -5923,10 +1220,18 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       if (countAllHistoricalIncidents) {
-        const r2 = await fetch(`/api/incidents?limit=1`);
+        const r2 = await fetch(`/api/incidents?status=pending&evidence_only=true&limit=1`);
         if (r2.ok) {
           const d2 = await r2.json();
           countAllHistoricalIncidents.textContent = d2.total_count || 0;
+        }
+      }
+
+      if (countReviewedHistoryIncidents) {
+        const r3 = await fetch(`/api/incidents?status=history&evidence_only=true&limit=1`);
+        if (r3.ok) {
+          const d3 = await r3.json();
+          countReviewedHistoryIncidents.textContent = d3.total_count || 0;
         }
       }
     } catch (e) {}
@@ -5939,12 +1244,15 @@ document.addEventListener('DOMContentLoaded', () => {
       const data = await res.json();
       const stats = data.statistics || {};
       if (statIncidentsCount) {
-        statIncidentsCount.textContent = stats.total_incidents || 0;
+        statIncidentsCount.textContent = stats.evidence_backed_pending ?? stats.total_incidents ?? 0;
       }
       if (statPendingCountPill) {
-        const pending = stats.pending_review || 0;
+        const pending = stats.evidence_backed_pending ?? stats.pending_review ?? 0;
         statPendingCountPill.textContent = `${pending} Pending`;
         statPendingCountPill.style.display = pending > 0 ? "inline-block" : "none";
+      }
+      if (evidenceReviewBtnCount) {
+        evidenceReviewBtnCount.textContent = stats.evidence_backed_pending ?? stats.evidence_backed_count ?? 0;
       }
     } catch (err) {
       console.warn("Could not fetch incident stats:", err);
@@ -5961,172 +1269,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const trackMatch = inc.track_id !== null && inc.track_id.toString().includes(q);
         const fileMatch = (inc.source_filename || "").toLowerCase().includes(q);
         return idMatch || vidMatch || trackMatch || fileMatch;
-      // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+      });
     }
     renderIncidentsTable(filtered);
   }
@@ -6134,76 +1277,123 @@ document.addEventListener('DOMContentLoaded', () => {
   function renderIncidentsTable(incidents) {
     if (!incidentsTableBody) return;
 
-    if (!incidents || incidents.length === 0) {
+    const uniqueIncidents = deduplicateIncidents(incidents);
+    if (!uniqueIncidents || uniqueIncidents.length === 0) {
       incidentsTableBody.innerHTML = "";
-      if (incidentsEmptyPlaceholder) incidentsEmptyPlaceholder.style.display = "flex";
+      if (incidentsEmptyPlaceholder) {
+        const msgEl = incidentsEmptyPlaceholder.querySelector("p");
+        const subEl = incidentsEmptyPlaceholder.querySelector(".subtext");
+        if (incidentScope === "history" || (filterIncidentStatus && ["history", "reviewed", "dismissed", "audited"].includes(filterIncidentStatus.value))) {
+          if (msgEl) msgEl.textContent = "No reviewed incidents in audit history yet.";
+          if (subEl) subEl.textContent = "Completed incident audits are preserved here with reviewer notes and evidence screenshots.";
+        } else if (incidentScope === "current" && !(currentVideoId || window._activeCamVideoId)) {
+          if (msgEl) msgEl.textContent = "No active video or live stream analyzed yet.";
+          if (subEl) subEl.textContent = "Upload a video, start live camera, or switch to Active Pending Queue / View Saved Evidence.";
+        } else {
+          if (msgEl) msgEl.textContent = "No pending evidence-backed incidents available.";
+          if (subEl) subEl.textContent = "All eligible incidents have been reviewed, or no High-Risk events with valid evidence were detected.";
+        }
+        incidentsEmptyPlaceholder.style.display = "flex";
+      }
       return;
     }
 
     if (incidentsEmptyPlaceholder) incidentsEmptyPlaceholder.style.display = "none";
     incidentsTableBody.innerHTML = "";
 
-    incidents.forEach(inc => {
+    uniqueIncidents.forEach(inc => {
       const row = document.createElement("tr");
 
       // 1. ID
       const tdId = document.createElement("td");
-      tdId.innerHTML = `<span class="badge-inc-id">${inc.id}</span>`;
+      tdId.innerHTML = `<span class="badge-inc-id">${escapeHtml(inc.id)}</span>`;
 
       // 2. Time & Source
       const tdTime = document.createElement("td");
-      const spanFrames = `Frame ${inc.start_frame}–${inc.end_frame}`;
+      const spanFrames = `Frame ${escapeHtml(inc.start_frame)}–${escapeHtml(inc.end_frame)}`;
       tdTime.innerHTML = `
-        <div style="font-weight:600;color:var(--text-primary);">${inc.event_time_sec}s · ${spanFrames}</div>
-        <div style="font-size:0.72rem;color:var(--text-muted);">${inc.source_filename || 'Video'}</div>
+        <div style="font-weight:600;color:var(--text-primary);">${escapeHtml(inc.event_time_sec)}s · ${spanFrames}</div>
+        <div style="font-size:0.72rem;color:var(--text-muted);">${escapeHtml(inc.source_filename || 'Video')}</div>
       `;
 
       // 3. Behaviour Event (RED for Fight, ORANGE for Fall)
       const tdEvent = document.createElement("td");
       const confPct = Math.round((inc.confidence || 0) * 100);
-      const isFight = inc.behaviour_label.toLowerCase().includes("fight");
+      const behLabel = String(inc.behaviour_label || "Unknown");
+      const isFight = behLabel.toLowerCase().includes("fight");
       const behBadgeClass = isFight ? "badge-event-fight" : "badge-event-fall";
       tdEvent.innerHTML = `<span class="${behBadgeClass}">
-        ${inc.behaviour_label.toUpperCase()} (${confPct}%)
+        ${escapeHtml(behLabel.toUpperCase())} (${confPct}%)
       </span>`;
 
       // 4. Track Token (Explicit temporary tracker label)
       const tdTrack = document.createElement("td");
-      tdTrack.innerHTML = `<span class="badge-track-token" title="Ephemeral YOLO tracker token — not real-world identity">${inc.track_display || 'Track #' + inc.track_id}</span>`;
+      tdTrack.innerHTML = `<span class="badge-track-token" title="Ephemeral YOLO tracker token — not real-world identity">${escapeHtml(inc.track_display || ('Track #' + inc.track_id))}</span>`;
 
       // 5. Emotion (Decoupled contextual telemetry)
       const tdEmotion = document.createElement("td");
       const em = inc.associated_emotion || "Unavailable";
       if (em.toLowerCase() !== "unavailable") {
-        tdEmotion.innerHTML = `<span class="badge-emotion-tag">${em}</span>`;
+        tdEmotion.innerHTML = `<span class="badge-emotion-tag">${escapeHtml(em)}</span>`;
       } else {
         tdEmotion.innerHTML = `<span class="badge-emotion-unavail">Unavailable</span>`;
       }
 
-      // 6. Evidence Thumbnail
+      // 6. Evidence Thumbnail & Availability Status
       const tdEvidence = document.createElement("td");
       if (inc.has_evidence && inc.evidence_url) {
         const thumb = document.createElement("div");
         thumb.className = "evidence-thumb-wrapper";
         thumb.title = "Click to inspect evidence frame screenshot";
-        thumb.innerHTML = `<img class="evidence-thumb-img" src="${inc.evidence_url}" alt="Evidence Frame" loading="lazy">`;
+        const imgEl = document.createElement("img");
+        imgEl.className = "evidence-thumb-img";
+        imgEl.src = inc.evidence_url;
+        imgEl.alt = "Evidence Frame";
+        imgEl.loading = "lazy";
+        imgEl.addEventListener("error", () => {
+          tdEvidence.innerHTML = `<span class="evidence-status-tag unavailable">Unavailable on Disk</span>`;
+        });
+        thumb.appendChild(imgEl);
         thumb.addEventListener("click", () => openZoomModal(inc.evidence_url));
         tdEvidence.appendChild(thumb);
+
+        const evCount = inc.evidence_count || (Array.isArray(inc.evidence_items) ? inc.evidence_items.length : 1);
+        const tag = document.createElement("span");
+        tag.className = "evidence-status-tag available";
+        tag.textContent = evCount > 1 ? `Available (${evCount})` : "Evidence Available";
+        tdEvidence.appendChild(tag);
       } else {
-        tdEvidence.innerHTML = `<span class="evidence-none-pill">Unavailable</span>`;
+        tdEvidence.innerHTML = `<span class="evidence-status-tag unavailable">No Valid Evidence</span>`;
       }
 
-      // 7. Review Status
+      // 7. Review Status & Audit Info
       const tdStatus = document.createElement("td");
-      tdStatus.innerHTML = `<span class="badge-status-pill ${inc.review_status}">${inc.review_status}</span>`;
+      let auditHtml = `<span class="badge-status-pill ${escapeHtml(inc.review_status)}">${escapeHtml(inc.review_status)}</span>`;
+      if (inc.review_status && inc.review_status.toLowerCase() !== "pending") {
+        const revBy = inc.reviewed_by ? escapeHtml(inc.reviewed_by) : "Authorized Reviewer";
+        const revAt = inc.reviewed_at ? escapeHtml(formatIncidentCreatedAt(inc.reviewed_at)) : "";
+        auditHtml += `<div style="font-size:0.68rem;color:var(--text-muted);margin-top:4px;">By ${revBy}${revAt ? ` · ${revAt}` : ""}</div>`;
+        if (inc.reviewer_notes) {
+          auditHtml += `<div style="font-size:0.68rem;color:var(--text-secondary);margin-top:2px;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(inc.reviewer_notes)}">${escapeHtml(inc.reviewer_notes)}</div>`;
+        }
+      }
+      tdStatus.innerHTML = auditHtml;
 
-      // 8. Actions
+      // 8. Actions (Only evidence-backed incidents can be reviewed)
       const tdActions = document.createElement("td");
-      const btnRev = document.createElement("button");
-      btnRev.className = "btn-action-review";
-      btnRev.textContent = inc.review_status === "pending" ? "Review & Audit" : "Audit Details";
-      btnRev.addEventListener("click", () => openReviewModal(inc.id));
-      tdActions.appendChild(btnRev);
+      if (inc.has_evidence) {
+        const btnRev = document.createElement("button");
+        btnRev.className = "btn-action-review";
+        btnRev.textContent = inc.review_status === "pending" ? "Review & Audit" : "Audit Details";
+        btnRev.addEventListener("click", () => openReviewModal(inc.id));
+        tdActions.appendChild(btnRev);
+      } else {
+        const lockedSpan = document.createElement("span");
+        lockedSpan.className = "btn-action-review-locked";
+        lockedSpan.title = "Historical metadata preserved. Review is disabled because no valid accessible evidence exists.";
+        lockedSpan.textContent = "No Evidence (Read-Only)";
+        tdActions.appendChild(lockedSpan);
+      }
 
       row.appendChild(tdId);
       row.appendChild(tdTime);
@@ -6215,172 +1405,7 @@ document.addEventListener('DOMContentLoaded', () => {
       row.appendChild(tdActions);
 
       incidentsTableBody.appendChild(row);
-    // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+    });
   }
 
   // ==========================================================================
@@ -6389,7 +1414,7 @@ document.addEventListener('DOMContentLoaded', () => {
   async function openReviewModal(incidentId) {
     activeReviewIncidentId = incidentId;
     try {
-      const res = await fetch(`/api/incidents/${incidentId}`);
+      const res = await fetch(`/api/incidents/${encodeURIComponent(incidentId)}`);
       if (!res.ok) {
         showToast("Failed to load incident details from server.", "error");
         return;
@@ -6409,18 +1434,60 @@ document.addEventListener('DOMContentLoaded', () => {
         : "Unavailable (No associated face)";
       modalMetaSource.textContent = inc.source_filename || "Video Source";
 
+      if (modalEvidenceThumbStrip) {
+        modalEvidenceThumbStrip.innerHTML = "";
+        modalEvidenceThumbStrip.style.display = "none";
+      }
+
       if (inc.has_evidence && inc.evidence_url) {
-        modalEvidenceImg.src = inc.evidence_url;
+        const items = Array.isArray(inc.evidence_items) && inc.evidence_items.length > 0
+          ? inc.evidence_items
+          : [{ evidence_id: "primary", url: inc.evidence_url }];
+        modalEvidenceImg.src = items[0].url;
         modalEvidenceImg.style.display = "block";
         modalEvidencePlaceholder.style.display = "none";
+        modalEvidenceImg.onclick = () => openZoomModal(modalEvidenceImg.src);
+        modalEvidenceImg.onerror = () => {
+          modalEvidenceImg.style.display = "none";
+          modalEvidencePlaceholder.style.display = "flex";
+          if (modalEvidenceRequiredWarning) modalEvidenceRequiredWarning.style.display = "block";
+          if (btnModalSave) btnModalSave.disabled = true;
+        };
+
+        if (modalEvidenceThumbStrip && items.length > 1) {
+          modalEvidenceThumbStrip.style.display = "flex";
+          items.forEach((ev, idx) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = `evidence-strip-item${idx === 0 ? " active" : ""}`;
+            const img = document.createElement("img");
+            img.src = ev.url;
+            img.alt = `Evidence ${idx + 1}`;
+            btn.appendChild(img);
+            btn.addEventListener("click", () => {
+              modalEvidenceImg.src = ev.url;
+              modalEvidenceThumbStrip.querySelectorAll(".evidence-strip-item").forEach(b => b.classList.remove("active"));
+              btn.classList.add("active");
+            });
+            modalEvidenceThumbStrip.appendChild(btn);
+          });
+        }
+
+        if (modalEvidenceRequiredWarning) modalEvidenceRequiredWarning.style.display = "none";
+        if (btnModalSave) btnModalSave.disabled = false;
       } else {
         modalEvidenceImg.removeAttribute("src");
         modalEvidenceImg.style.display = "none";
         modalEvidencePlaceholder.style.display = "flex";
+        if (modalEvidenceRequiredWarning) modalEvidenceRequiredWarning.style.display = "block";
+        if (btnModalSave) btnModalSave.disabled = true;
       }
 
-      // Pre-select current review status
-      const radio = document.querySelector(`input[name="reviewStatus"][value="${inc.review_status}"]`);
+      // Default pending items to 'reviewed' when auditing; preserve existing decision for history items
+      const targetRadioVal = (!inc.review_status || inc.review_status === "pending" || inc.review_status === "audited")
+        ? "reviewed"
+        : inc.review_status;
+      const radio = document.querySelector(`input[name="reviewStatusRadio"][value="${targetRadioVal}"]`);
       if (radio) radio.checked = true;
 
       inputReviewerName.value = inc.reviewed_by || "Authorized Reviewer";
@@ -6445,13 +1512,13 @@ document.addEventListener('DOMContentLoaded', () => {
       e.preventDefault();
       if (!activeReviewIncidentId) return;
 
-      const selectedRadio = document.querySelector('input[name="reviewStatus"]:checked');
+      const selectedRadio = document.querySelector('input[name="reviewStatusRadio"]:checked');
       const newStatus = selectedRadio ? selectedRadio.value : "reviewed";
       const notes = textareaReviewerNotes.value.trim();
       const reviewer = inputReviewerName.value.trim();
 
       try {
-        const res = await fetch(`/api/incidents/${activeReviewIncidentId}/review`, {
+        const res = await fetch(`/api/incidents/${encodeURIComponent(activeReviewIncidentId)}/review`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -6459,360 +1526,60 @@ document.addEventListener('DOMContentLoaded', () => {
             reviewer_notes: notes,
             reviewer_name: reviewer,
           }),
-        // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
         });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
 
         if (!res.ok) {
           const err = await res.json();
+          if (isEvidenceReviewOpen) fetchEvidenceReviewIncidents(true);
+          fetchIncidents();
+          fetchIncidentStats();
           throw new Error(err.detail || "Failed to update review status.");
         }
 
-        showToast(`Incident ${activeReviewIncidentId} marked as ${newStatus}.`, "success");
+        const completedId = activeReviewIncidentId;
+        const completedStatus = String(newStatus || "").toLowerCase();
+
+        showToast(`Incident ${completedId} marked as ${completedStatus}.`, "success");
         closeReviewModal();
+
+        if (completedStatus !== "pending") {
+          const evStatusFilter = (filterEvidenceReviewStatus && filterEvidenceReviewStatus.value) || "pending";
+          if (evStatusFilter === "pending") {
+            evidenceReviewIncidents = evidenceReviewIncidents.filter(item => item.id !== completedId);
+            if (evidenceReviewQueueCount) {
+              evidenceReviewQueueCount.textContent = `${evidenceReviewIncidents.length} eligible`;
+            }
+            renderEvidenceReviewCards(evidenceReviewIncidents);
+          }
+
+          const tableStatusFilter = (filterIncidentStatus && filterIncidentStatus.value) || (incidentScope === "history" ? "history" : "pending");
+          if (incidentScope !== "history" && tableStatusFilter === "pending") {
+            allLoadedIncidents = allLoadedIncidents.filter(item => item.id !== completedId);
+            filterAndRenderLocal();
+          }
+        }
+
         fetchIncidents();
         fetchIncidentStats();
+        if (isEvidenceReviewOpen) {
+          fetchEvidenceReviewIncidents(false);
+        }
       } catch (err) {
         showToast(err.message, "error");
       }
-    // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+    });
   }
 
   // ==========================================================================
   // 9. Verified Person Linkage Modal (Authorized Auditor Review)
   // ==========================================================================
-  async function openLinkPersonModal(trackId) {
+  async function openLinkPersonModal(trackId, options = {}) {
     activeLinkTrackId = trackId;
+    activeLinkSessionId = options.sessionId || null;
+    activeLinkIncidentId = options.incidentId || null;
+    const displaySession = activeLinkSessionId || currentSessionId || "Current Video";
     if (linkTrackTokenDisplay) {
-      linkTrackTokenDisplay.value = `Track #${trackId} (Session: ${currentSessionId || 'Current Video'})`;
+      linkTrackTokenDisplay.value = `Track #${trackId} (Session: ${displaySession})`;
     }
 
     // Populate registry options
@@ -6828,172 +1595,7 @@ document.addEventListener('DOMContentLoaded', () => {
             opt.value = p.id;
             opt.textContent = `${p.full_name} (${p.official_id}) — ${p.role.toUpperCase()}`;
             selectVerifiedPerson.appendChild(opt);
-          // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+          });
         }
       }
     } catch (e) {}
@@ -7004,6 +1606,8 @@ document.addEventListener('DOMContentLoaded', () => {
   function closeLinkPersonModal() {
     if (linkPersonModal) linkPersonModal.style.display = "none";
     activeLinkTrackId = null;
+    activeLinkSessionId = null;
+    activeLinkIncidentId = null;
   }
 
   if (linkModalCloseBtn) linkModalCloseBtn.addEventListener("click", closeLinkPersonModal);
@@ -7012,7 +1616,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (linkPersonForm) {
     linkPersonForm.addEventListener("submit", async (e) => {
       e.preventDefault();
-      if (!activeLinkTrackId) return;
+      if (activeLinkTrackId === null || activeLinkTrackId === undefined) return;
 
       const personId = selectVerifiedPerson.value;
       if (!personId) {
@@ -7021,183 +1625,22 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       const reviewer = inputLinkReviewer.value.trim();
       const notes = textareaLinkNotes.value.trim();
-      const sessId = currentSessionId || `ses_legacy_${(currentVideoId || 'vid').substring(0, 8)}`;
+      const sessId = activeLinkSessionId || currentSessionId || `ses_legacy_${(currentVideoId || 'vid').substring(0, 8)}`;
 
       try {
-        const res = await fetch(`/api/sessions/${sessId}/tracks/${activeLinkTrackId}/link`, {
+        const payload = {
+          person_id: personId,
+          linked_by: reviewer,
+          notes: notes,
+        };
+        if (activeLinkIncidentId) {
+          payload.incident_id = activeLinkIncidentId;
+        }
+        const res = await fetch(`/api/sessions/${encodeURIComponent(sessId)}/tracks/${encodeURIComponent(activeLinkTrackId)}/link`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            person_id: personId,
-            linked_by: reviewer,
-            notes: notes,
-          }),
-        // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
+          body: JSON.stringify(payload),
         });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
 
         if (!res.ok) {
           const err = await res.json();
@@ -7209,172 +1652,7 @@ document.addEventListener('DOMContentLoaded', () => {
       } catch (err) {
         showToast(err.message, "error");
       }
-    // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+    });
   }
 
   // ==========================================================================
@@ -7395,179 +1673,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.target === incidentReviewModal) closeReviewModal();
     if (e.target === evidenceZoomModal) closeZoomModal();
     if (e.target === linkPersonModal) closeLinkPersonModal();
-  // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+  });
 
   function showToast(message, type = "success") {
     if (!toastContainer) return;
     const toast = document.createElement("div");
     toast.className = `toast-message ${type}`;
     const icon = type === "success" ? "✓" : "⚠";
-    toast.innerHTML = `<span>${icon}</span> <span>${message}</span>`;
+    toast.innerHTML = `<span>${icon}</span> <span>${escapeHtml(message)}</span>`;
     toastContainer.appendChild(toast);
     setTimeout(() => {
       toast.style.opacity = "0";
@@ -7585,173 +1698,11 @@ document.addEventListener('DOMContentLoaded', () => {
     btnRefreshIncidents.addEventListener("click", () => {
       fetchIncidents();
       fetchIncidentStats();
+      if (isEvidenceReviewOpen) {
+        fetchEvidenceReviewIncidents(true);
+      }
       showToast("Incident log refreshed.", "success");
-    // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+    });
   }
 
   // ==========================================================================
@@ -7802,172 +1753,7 @@ document.addEventListener('DOMContentLoaded', () => {
       camStream = await navigator.mediaDevices.getUserMedia({
         video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
         audio: false,
-      // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+      });
     } catch (err) {
       let msg = "Camera access denied.";
       if (err.name === "NotAllowedError") {
@@ -7987,345 +1773,31 @@ document.addEventListener('DOMContentLoaded', () => {
     camVideoStream.srcObject = camStream;
     camVideoStream.style.display = "none"; // keep hidden, we show annotated frame instead
 
-    // Wait for video to be ready
+    // Wait for video metadata without hanging if already ready or closed
     await new Promise((resolve) => {
-      camVideoStream.onloadedmetadata = () => resolve();
-    // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
+      if (camVideoStream.readyState >= 1) {
+        resolve();
         return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
+      }
+      let settled = false;
+      const done = () => {
+        if (!settled) {
+          settled = true;
+          resolve();
         }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+      };
+      camVideoStream.onloadedmetadata = done;
+      camVideoStream.onerror = done;
+      setTimeout(done, 4000);
+    });
+    if (typeof camVideoStream.play === "function") {
+      await camVideoStream.play().catch(() => {});
+    }
 
     // Start backend session
     camStatusText.textContent = "Starting analysis session...";
     try {
-      const res = await fetch("/api/webcam/start", { method: "POST" // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+      const res = await fetch("/api/webcam/start", { method: "POST" });
       if (!res.ok) {
         const err = await res.json();
         throw new Error(err.detail || "Failed to start webcam session.");
@@ -8333,6 +1805,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const data = await res.json();
       camSessionId = data.session_id;
       camVideoId = data.video_id;
+      window._activeCamVideoId = data.video_id;
     } catch (err) {
       showCamError(err.message);
       stopCamStream();
@@ -8402,181 +1875,16 @@ document.addEventListener('DOMContentLoaded', () => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ image: dataUrl }),
-      // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+      });
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         console.warn("[Camera] Frame processing error:", err.detail || res.statusText);
-        camFrameInFlight = false;
         return;
       }
 
       const data = await res.json();
+      if (!camActive || !camLoopRunning) return;
 
       // Update annotated display
       if (data.annotated_frame) {
@@ -8650,353 +1958,24 @@ document.addEventListener('DOMContentLoaded', () => {
 
       html += `
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid var(--border-subtle);font-size:0.75rem;">
-          <span style="font-weight:600;color:var(--text-primary);min-width:60px;">ID ${p.track_id}</span>
-          <span class="prediction-tag ${bClass}" style="font-size:0.72rem;">● Body: ${bText}</span>
-          <span class="prediction-tag ${eClass}" style="font-size:0.72rem;">● Face: ${eText}</span>
+          <span style="font-weight:600;color:var(--text-primary);min-width:60px;">ID ${escapeHtml(p.track_id)}</span>
+          <span class="prediction-tag ${escapeHtml(bClass)}" style="font-size:0.72rem;">● Body: ${escapeHtml(bText)}</span>
+          <span class="prediction-tag ${escapeHtml(eClass)}" style="font-size:0.72rem;">● Face: ${escapeHtml(eText)}</span>
         </div>
       `;
-    // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+    });
     camPeopleList.innerHTML = html;
   }
 
   async function stopCamera() {
     camLoopRunning = false;
     camActive = false;
+    camFrameInFlight = false;
 
     // Stop backend session
     if (camSessionId) {
       try {
-        const res = await fetch("/api/webcam/stop", { method: "POST" // ==================== CCTV Integration ====================
-
-// State controller for CCTV sessions
-const cctvCtrl = {
-    sessionId: null,
-    polling: false,
-    pollHandle: null,
-    url: '',
-    name: ''
-};
-
-function showCCTVError(msg) {
-    const banner = document.getElementById('cctvErrorBanner');
-    const message = document.getElementById('cctvErrorMessage');
-    if (message) message.textContent = msg;
-    if (banner) banner.style.display = 'block';
-}
-function clearCCTVError() {
-    const banner = document.getElementById('cctvErrorBanner');
-    if (banner) banner.style.display = 'none';
-}
-function updateCCTVStatus(text) {
-    const bar = document.getElementById('cctvStatusBar');
-    const span = document.getElementById('cctvStatusText');
-    if (bar) bar.style.display = 'block';
-    if (span) span.textContent = text;
-}
-function clearCCTVStatus() {
-    const bar = document.getElementById('cctvStatusBar');
-    if (bar) bar.style.display = 'none';
-}
-function setLiveBadge(visible) {
-    const badge = document.getElementById('cctvLiveBadge');
-    if (badge) badge.style.display = visible ? 'inline-block' : 'none';
-}
-function showAnnotatedFrame(b64) {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) {
-        img.src = 'data:image/jpeg;base64,' + b64;
-        img.style.display = 'block';
-    }
-    if (placeholder) placeholder.style.display = 'none';
-}
-function hideAnnotatedFrame() {
-    const img = document.getElementById('cctvAnnotatedDisplay');
-    const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
-}
-
-async function startCCTV() {
-    clearCCTVError();
-    const urlInput = document.getElementById('cctvUrlInput');
-    const nameInput = document.getElementById('cctvNameInput');
-    if (!urlInput) return;
-    const rtspUrl = urlInput.value.trim();
-    const camName = nameInput ? nameInput.value.trim() : '';
-    if (!rtspUrl) { showCCTVError('RTSP URL is required'); return; }
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
-    updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
-    try {
-        const res = await fetch('/api/cctv/start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rtsp_url: rtspUrl, camera_name: camName })
-        });
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed');
-        }
-        const data = await res.json();
-        cctvCtrl.sessionId = data.session_id;
-        cctvCtrl.url = rtspUrl;
-        cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
-        updateCCTVStatus('Running');
-        cctvCtrl.polling = true;
-        pollCCTVFrame();
-    } catch (e) {
-        showCCTVError('Start failed: ' + e.message);
-        if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
-        clearCCTVStatus();
-    }
-}
-
-async function stopCCTV() {
-    clearCCTVError();
-    const stopBtn = document.getElementById('btnStopCCTV');
-    const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
-        try {
-            await fetch('/api/cctv/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
-            });
-        } catch (_) {}
-    }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
-    clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
-    if (startBtn) startBtn.disabled = false;
-}
-
-async function pollCCTVFrame() {
-    if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
-    try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
-        if (res.status === 200) {
-            const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
-        } else if (res.status === 204) {
-            // no frame yet
-        } else {
-            const err = await res.json();
-            throw new Error(err.detail || 'Error retrieving frame');
-        }
-    } catch (e) {
-        showCCTVError('Frame fetch error: ' + e.message);
-        await stopCCTV();
-        return;
-    }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
-}
-
-async function restoreCCTVSession() {
-    try {
-        const res = await fetch('/api/cctv/status');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.active_sessions && data.active_sessions.length > 0) {
-            const sess = data.active_sessions[0];
-            cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
-        }
-    } catch (_) {}
-}
-
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
-document.addEventListener('DOMContentLoaded', () => {
-    const startBtn = document.getElementById('btnStartCCTV');
-    const stopBtn = document.getElementById('btnStopCCTV');
-    if (startBtn) startBtn.addEventListener('click', startCCTV);
-    if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
-    restoreCCTVSession();
-});
-
-});
+        const res = await fetch("/api/webcam/stop", { method: "POST" });
         if (res.ok) {
           const data = await res.json();
           showToast(`Webcam session ended: ${data.total_frames_processed} frames processed, ${data.recorded_incidents_count} incidents.`, "success");
@@ -9016,6 +1995,7 @@ document.addEventListener('DOMContentLoaded', () => {
     btnStopCamera.disabled = true;
     btnStopCamera.style.opacity = "0.6";
     camAnnotatedDisplay.style.display = "none";
+    camAnnotatedDisplay.removeAttribute("src");
     camPlaceholder.style.display = "flex";
     camLiveBadge.style.display = "none";
     camTelemetryBar.style.display = "none";
@@ -9046,6 +2026,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (camErrorMessage) camErrorMessage.textContent = "";
   }
 
+});
+
 // ==================== CCTV Integration ====================
 
 // State controller for CCTV sessions
@@ -9063,25 +2045,30 @@ function showCCTVError(msg) {
     if (message) message.textContent = msg;
     if (banner) banner.style.display = 'block';
 }
+
 function clearCCTVError() {
     const banner = document.getElementById('cctvErrorBanner');
     if (banner) banner.style.display = 'none';
 }
+
 function updateCCTVStatus(text) {
     const bar = document.getElementById('cctvStatusBar');
     const span = document.getElementById('cctvStatusText');
     if (bar) bar.style.display = 'block';
     if (span) span.textContent = text;
 }
+
 function clearCCTVStatus() {
     const bar = document.getElementById('cctvStatusBar');
     if (bar) bar.style.display = 'none';
 }
-function setLiveBadge(visible) {
+
+function setCCTVLiveBadge(visible) {
     const badge = document.getElementById('cctvLiveBadge');
     if (badge) badge.style.display = visible ? 'inline-block' : 'none';
 }
-function showAnnotatedFrame(b64) {
+
+function showCCTVAnnotatedFrame(b64) {
     const img = document.getElementById('cctvAnnotatedDisplay');
     const placeholder = document.getElementById('cctvPlaceholder');
     if (img) {
@@ -9090,11 +2077,15 @@ function showAnnotatedFrame(b64) {
     }
     if (placeholder) placeholder.style.display = 'none';
 }
-function hideAnnotatedFrame() {
+
+function hideCCTVAnnotatedFrame() {
     const img = document.getElementById('cctvAnnotatedDisplay');
     const placeholder = document.getElementById('cctvPlaceholder');
-    if (img) img.style.display = 'none';
-    if (placeholder) placeholder.style.display = 'block';
+    if (img) {
+        img.style.display = 'none';
+        img.removeAttribute('src');
+    }
+    if (placeholder) placeholder.style.display = 'flex';
 }
 
 async function startCCTV() {
@@ -9108,9 +2099,12 @@ async function startCCTV() {
     const startBtn = document.getElementById('btnStartCCTV');
     const stopBtn = document.getElementById('btnStopCCTV');
     if (startBtn) startBtn.disabled = true;
-    if (stopBtn) stopBtn.disabled = false;
+    if (stopBtn) {
+        stopBtn.disabled = false;
+        stopBtn.style.opacity = '1';
+    }
     updateCCTVStatus('Starting session…');
-    setLiveBadge(false);
+    setCCTVLiveBadge(false);
     try {
         const res = await fetch('/api/cctv/start', {
             method: 'POST',
@@ -9125,16 +2119,21 @@ async function startCCTV() {
         cctvCtrl.sessionId = data.session_id;
         cctvCtrl.url = rtspUrl;
         cctvCtrl.name = camName;
-        document.getElementById('cctvSessionId').textContent = data.session_id;
-        document.getElementById('cctvSessionInfo').hidden = false;
-        setLiveBadge(true);
+        const sidEl = document.getElementById('cctvSessionId');
+        if (sidEl) sidEl.textContent = data.session_id;
+        const sInfo = document.getElementById('cctvSessionInfo');
+        if (sInfo) sInfo.hidden = false;
+        setCCTVLiveBadge(true);
         updateCCTVStatus('Running');
         cctvCtrl.polling = true;
         pollCCTVFrame();
     } catch (e) {
         showCCTVError('Start failed: ' + e.message);
         if (startBtn) startBtn.disabled = false;
-        if (stopBtn) stopBtn.disabled = true;
+        if (stopBtn) {
+            stopBtn.disabled = true;
+            stopBtn.style.opacity = '0.6';
+        }
         clearCCTVStatus();
     }
 }
@@ -9143,33 +2142,44 @@ async function stopCCTV() {
     clearCCTVError();
     const stopBtn = document.getElementById('btnStopCCTV');
     const startBtn = document.getElementById('btnStartCCTV');
-    if (stopBtn) stopBtn.disabled = true;
-    if (cctvCtrl.sessionId) {
+    const activeSid = cctvCtrl.sessionId;
+    cctvCtrl.polling = false;
+    cctvCtrl.sessionId = null;
+    if (cctvCtrl.pollHandle) {
+        clearTimeout(cctvCtrl.pollHandle);
+        cctvCtrl.pollHandle = null;
+    }
+    if (stopBtn) {
+        stopBtn.disabled = true;
+        stopBtn.style.opacity = '0.6';
+    }
+    if (activeSid) {
         try {
             await fetch('/api/cctv/stop', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ session_id: cctvCtrl.sessionId })
+                body: JSON.stringify({ session_id: activeSid })
             });
         } catch (_) {}
     }
-    cctvCtrl.sessionId = null;
-    cctvCtrl.polling = false;
-    if (cctvCtrl.pollHandle) clearTimeout(cctvCtrl.pollHandle);
-    hideAnnotatedFrame();
-    setLiveBadge(false);
+    hideCCTVAnnotatedFrame();
+    setCCTVLiveBadge(false);
     clearCCTVStatus();
-    document.getElementById('cctvSessionInfo').hidden = true;
+    const sInfo = document.getElementById('cctvSessionInfo');
+    if (sInfo) sInfo.hidden = true;
     if (startBtn) startBtn.disabled = false;
 }
 
 async function pollCCTVFrame() {
     if (!cctvCtrl.polling || !cctvCtrl.sessionId) return;
+    const reqSessionId = cctvCtrl.sessionId;
     try {
-        const res = await fetch(`/api/cctv/frame?session_id=${cctvCtrl.sessionId}`);
+        const res = await fetch(`/api/cctv/frame?session_id=${encodeURIComponent(reqSessionId)}`);
+        if (!cctvCtrl.polling || cctvCtrl.sessionId !== reqSessionId) return;
         if (res.status === 200) {
             const data = await res.json();
-            if (data.frame_base64) showAnnotatedFrame(data.frame_base64);
+            if (!cctvCtrl.polling || cctvCtrl.sessionId !== reqSessionId) return;
+            if (data.frame_base64) showCCTVAnnotatedFrame(data.frame_base64);
         } else if (res.status === 204) {
             // no frame yet
         } else {
@@ -9177,11 +2187,14 @@ async function pollCCTVFrame() {
             throw new Error(err.detail || 'Error retrieving frame');
         }
     } catch (e) {
+        if (!cctvCtrl.polling || cctvCtrl.sessionId !== reqSessionId) return;
         showCCTVError('Frame fetch error: ' + e.message);
         await stopCCTV();
         return;
     }
-    cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
+    if (cctvCtrl.polling && cctvCtrl.sessionId === reqSessionId) {
+        cctvCtrl.pollHandle = setTimeout(pollCCTVFrame, 200);
+    }
 }
 
 async function restoreCCTVSession() {
@@ -9192,23 +2205,35 @@ async function restoreCCTVSession() {
         if (data.active_sessions && data.active_sessions.length > 0) {
             const sess = data.active_sessions[0];
             cctvCtrl.sessionId = sess.session_id;
-            document.getElementById('cctvSessionId').textContent = sess.session_id;
-            document.getElementById('cctvSessionInfo').hidden = false;
-            setLiveBadge(sess.status === 'running');
-            updateCCTVStatus('Running (restored)');
-            cctvCtrl.polling = true;
-            pollCCTVFrame();
+            const sidEl = document.getElementById('cctvSessionId');
+            if (sidEl) sidEl.textContent = sess.session_id;
+            const sInfo = document.getElementById('cctvSessionInfo');
+            if (sInfo) sInfo.hidden = false;
+            const startBtn = document.getElementById('btnStartCCTV');
+            const stopBtn = document.getElementById('btnStopCCTV');
+            if (startBtn) startBtn.disabled = true;
+            if (stopBtn) {
+                stopBtn.disabled = false;
+                stopBtn.style.opacity = '1';
+            }
+            if (sess.status === 'error') {
+                setCCTVLiveBadge(false);
+                updateCCTVStatus('Stream error (click Stop CCTV to reset)');
+                showCCTVError('CCTV stream encountered a read error.');
+            } else {
+                setCCTVLiveBadge(sess.status === 'running');
+                updateCCTVStatus('Running (restored)');
+                cctvCtrl.polling = true;
+                pollCCTVFrame();
+            }
         }
     } catch (_) {}
 }
 
-// Attach listeners after DOM ready (ensuring they run after existing listeners)
 document.addEventListener('DOMContentLoaded', () => {
     const startBtn = document.getElementById('btnStartCCTV');
     const stopBtn = document.getElementById('btnStopCCTV');
     if (startBtn) startBtn.addEventListener('click', startCCTV);
     if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
     restoreCCTVSession();
-});
-
 });

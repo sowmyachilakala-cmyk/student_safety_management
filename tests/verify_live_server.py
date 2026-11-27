@@ -2,11 +2,13 @@
 Live Server HTTP & Video Streaming Verification Script
 """
 
+import os
 import urllib.request
 import json
 import time
 
-base_url = "http://127.0.0.1:8000"
+port = os.environ.get("PORT", "8050")
+base_url = f"http://127.0.0.1:{port}"
 
 # 1. Use sample video
 print("=== 1. Testing Live Server Sample Video Ingestion ===")

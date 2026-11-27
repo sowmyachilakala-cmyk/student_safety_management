@@ -1,18 +1,34 @@
-# Python environments and caches
+# Python environments, caches & test artifacts
 .venv/
+venv/
 __pycache__/
+**/__pycache__/
 *.py[cod]
+.pytest_cache/
 
-# Local database
-storage/incidents.db
-storage/incidents.db-journal
-storage/incidents.db-wal
-storage/incidents.db-shm
+# Independent local SQLite databases & sidecar files (each laptop creates its own)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+storage/*.db
+storage/*.db-*
+storage/**/*.db
+storage/**/*.db-*
 
-# Generated evidence and video files
+# Generated runtime evidence, uploads, outputs, and temporary files
 storage/evidence/*
+!storage/evidence/.gitkeep
 storage/outputs/*
+!storage/outputs/.gitkeep
 storage/uploads/*
+!storage/uploads/.gitkeep
+storage/temp/
+storage/tmp/
+storage/verification_frames/
+storage/test_scratch_*/
 
 # Environment secrets
 .env

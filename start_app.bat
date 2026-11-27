@@ -4,5 +4,5 @@ cd /d "%~dp0"
 echo =====================================================================
 echo  Starting Student Safety Monitoring System (Complete Application)
 echo =====================================================================
-python run.py
+python run.py %*
 pause

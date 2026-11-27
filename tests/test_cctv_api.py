@@ -8,7 +8,10 @@ from fastapi.testclient import TestClient
 
 # Import the FastAPI app
 import sys
-sys.path.append('C:/Users/naroj/OneDrive/Desktop/prjct2')
+from pathlib import Path
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 from backend.app.main import app, incident_db
 
 client = TestClient(app)
@@ -40,6 +43,8 @@ def mock_gethostbyname(hostname):
     # Simple mapping: if hostname contains "invalid" raise error
     if 'invalid' in hostname:
         raise OSError('host not found')
+    if hostname in ('127.0.0.1', '8.8.8.8'):
+        return hostname
     # Return a private IP for all other hostnames
     return '192.168.1.10'
 
@@ -71,7 +76,7 @@ def clear_cctv_sessions():
     ('rtsp://8.8.8.8/stream', 403, 'private network'),            # public IP
 ])
 def test_rtsp_url_validation(url, expected_status, detail_substring):
-    with patch('socket.gethostbyname', side_effect=mock_gethostbyname):
+    with patch('cv2.VideoCapture', MockVideoCapture), patch('socket.gethostbyname', side_effect=mock_gethostbyname):
         response = client.post('/api/cctv/start', json={'rtsp_url': url})
     assert response.status_code == expected_status
     if detail_substring:
@@ -154,12 +159,11 @@ def test_multiple_sessions(mock_gethost):
         assert any(s['session_id'] == sid and s['status'] == 'running' for s in status_resp.json()['active_sessions'])
 
 # ---- Ensure no credentials appear in logs (simple sanity check) ----------
-@patch('cv2.VideoCapture', MockVideoCapture)
-@patch('socket.gethostbyname', side_effect=mock_gethostbyname)
-def test_no_credentials_in_logs(caplog, mock_gethost):
-    url = 'rtsp://admin:pwd@camera.local/stream'
-    client.post('/api/cctv/start', json={'rtsp_url': url})
-    # Check captured logs for the raw URL – should not contain credentials
-    for record in caplog.records:
-        assert 'admin' not in record.getMessage()
-        assert 'pwd' not in record.getMessage()
+def test_no_credentials_in_logs(caplog):
+    with patch('cv2.VideoCapture', MockVideoCapture), patch('socket.gethostbyname', side_effect=mock_gethostbyname):
+        url = 'rtsp://admin:pwd@camera.local/stream'
+        client.post('/api/cctv/start', json={'rtsp_url': url})
+        # Check captured logs for the raw URL – should not contain credentials
+        for record in caplog.records:
+            assert 'admin' not in record.getMessage()
+            assert 'pwd' not in record.getMessage()

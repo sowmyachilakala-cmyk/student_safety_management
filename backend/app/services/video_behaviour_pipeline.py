@@ -79,7 +79,10 @@ class WebVideoWriter:
 
         try:
             import av
-            self.container = av.open(self.output_path, mode="w")
+            try:
+                self.container = av.open(self.output_path, mode="w", options={"movflags": "+faststart"})
+            except Exception:
+                self.container = av.open(self.output_path, mode="w")
             rate = int(round(self.fps)) if self.fps > 0 else 25
             self.stream = self.container.add_stream("libx264", rate=rate)
             self.stream.width = self.width
@@ -97,6 +100,7 @@ class WebVideoWriter:
                 if writer.isOpened():
                     self.cv2_writer = writer
                     break
+                writer.release()
 
     def write(self, frame_bgr: np.ndarray) -> None:
         if frame_bgr is None or frame_bgr.size == 0:
@@ -198,8 +202,7 @@ class VideoBehaviourPipeline:
         self._next_provisional_id: int = -1000  # start deep negative IDs for provisional tracks
 
         self.last_seen_frame: Dict[int, int] = {}
-        # Initialize RiskAggregator (Phase 2) – handles behaviour + emotion weighting
-        from .risk_aggregator import RiskAggregator
+        # Initialize RiskAggregator (Phase 2) – handles behaviour + emotion weighting
         self.risk_aggregator = RiskAggregator(smoothing_window=5)
 
         # 1. Initialize YOLO11 Person Tracker
@@ -303,10 +306,12 @@ class VideoBehaviourPipeline:
                 if not is_temporary_id:
                     track_id = int(raw_tid)
                 else:
-                    # Attempt to match detection to existing track using IoU & centroid distance
+                    # Match ephemeral unassigned detection only to existing provisional tracks (tid < 0)
                     matched_id = None
                     best_iou = 0.0
                     for tid, prev_bbox in self.track_bboxes.items():
+                        if tid >= 0:
+                            continue
                         # Compute IoU
                         inter_x1 = max(prev_bbox[0], int(box[0]))
                         inter_y1 = max(prev_bbox[1], int(box[1]))
@@ -412,6 +417,8 @@ class VideoBehaviourPipeline:
             for tid in expired_tids:
                 self.behaviour_tracker.reset_track(tid)
                 del self.last_seen_frame[tid]
+                self.track_bboxes.pop(tid, None)
+                self.provisional_tracks.pop(tid, None)
 
         # -------------------------------------------------------------
         # Branch 2: Face Detection & Emotion Inference
@@ -738,6 +745,9 @@ class VideoBehaviourPipeline:
         """Resets all tracker buffers and clears YOLO tracking state."""
         self.behaviour_tracker.reset_all()
         self.last_seen_frame.clear()
+        self.track_bboxes.clear()
+        self.provisional_tracks.clear()
+        self._next_provisional_id = -1000
         if hasattr(self.yolo, "predictor") and self.yolo.predictor is not None:
             if hasattr(self.yolo.predictor, "trackers"):
                 try:
@@ -887,6 +897,7 @@ class VideoBehaviourPipeline:
             "track_predictions": track_predictions,
             "recorded_incidents": incident_detector.session_incidents if incident_detector is not None else [],
             "elapsed_seconds": round(total_elapsed, 2),
+            "video_fps": round(fps, 2),
             "fps": round(fps_overall, 2),
         }
 

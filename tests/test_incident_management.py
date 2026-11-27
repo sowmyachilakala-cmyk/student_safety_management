@@ -53,7 +53,7 @@ def setup_clean_test_env():
         shutil.rmtree(TEST_STORAGE_DIR, ignore_errors=True)
     TEST_STORAGE_DIR.mkdir(parents=True, exist_ok=True)
     TEST_EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
-    db = IncidentDatabase(TEST_DB_PATH)
+    db = IncidentDatabase(TEST_DB_PATH, evidence_dir=TEST_EVIDENCE_DIR)
     detector = IncidentDetector(
         db=db,
         min_persistence_frames=2,
@@ -194,10 +194,10 @@ def test_incident_detection_rules():
 
 
 def test_missing_screenshot_and_error_handling():
-    print("\n--- [Test 2] Missing Screenshot & Database Error Handling ---")
+    print("\n--- [Test 2] Missing Screenshot Rejects Incident Persistence ---")
     db, detector = setup_clean_test_env()
 
-    # Pass None as frame: detector should handle without crashing and record incident with evidence_image_path=None
+    # Pass None as frame: detector must NOT store an incident without valid evidence
     recs = [{
         "track_id": 99,
         "person_bbox": [10, 10, 50, 100],
@@ -207,11 +207,10 @@ def test_missing_screenshot_and_error_handling():
     }]
     detector.process_frame(1, 0.033, None, recs, "vid_err", "err.mp4")
     created = detector.process_frame(2, 0.066, None, recs, "vid_err", "err.mp4")
-    assert len(created) == 1
-    inc = db.get_incident(created[0])
-    assert inc["evidence_image_path"] is None, "Should be None when screenshot is unavailable"
-    assert inc["behaviour_label"] == "Fall"
-    print("  --> [PASS] Safely handled missing screenshot without inventing fake evidence.")
+    assert len(created) == 0, f"Incident without valid evidence must NOT be created, got {created}"
+    rows, total = db.list_incidents(video_id="vid_err")
+    assert total == 0 and rows == [], "Database must not store incident without valid evidence"
+    print("  --> [PASS] Incident without valid evidence screenshot was safely rejected and not stored.")
 
 
 def test_retention_policy():
@@ -264,62 +263,133 @@ def test_api_incident_endpoints():
     assert "total_count" in data
     print(f"  --> [PASS] GET /api/incidents returned {data['total_count']} total records.")
 
-    # 3. Create test incident in main DB and test PATCH review
+    # 3. Create test incident WITH valid evidence and test PATCH review + rejection without evidence
     from backend.app.main import incident_db
+    from backend.app.config import EVIDENCE_DIR
+    import numpy as np
+
     test_id = f"inc_test_api_{uuid.uuid4().hex[:6]}"
-    incident_db.insert_incident({
-        "id": test_id,
-        "video_id": "api_test_vid",
-        "source_filename": "security_cam_1.mp4",
-        "track_id": 5,
-        "behaviour_label": "Fight",
-        "confidence": 0.92,
-        "risk_level": "High",
-        "start_frame": 15,
-        "end_frame": 35,
-        "event_time_sec": 1.12,
-        "associated_emotion": "Unavailable",
-        "emotion_confidence": 0.0,
-        "review_status": "pending",
-        "reviewer_notes": "",
-    })
+    no_ev_id = f"inc_test_noev_{uuid.uuid4().hex[:6]}"
+    ev_file = EVIDENCE_DIR / f"{test_id}.jpg"
+    dummy_img = np.full((64, 64, 3), 120, dtype=np.uint8)
+    cv2.imwrite(str(ev_file), dummy_img)
 
-    # Retrieve via API
-    res_get = client.get(f"/api/incidents/{test_id}")
-    assert res_get.status_code == 200
-    inc_data = res_get.json()["incident"]
-    assert inc_data["id"] == test_id
-    assert inc_data["review_status"] == "pending"
-    assert "evidence_image_path" not in inc_data, "Absolute local file path must NEVER be exposed in public API!"
-    assert "ethics_notice" in inc_data, "Ethics notice must be present"
-    print("  --> [PASS] GET /api/incidents/{id} returned sanitized record with ethics notice.")
+    try:
+        incident_db.insert_incident({
+            "id": test_id,
+            "video_id": "api_test_vid",
+            "source_filename": "security_cam_1.mp4",
+            "track_id": 5,
+            "behaviour_label": "Fight",
+            "confidence": 0.92,
+            "risk_level": "High",
+            "start_frame": 15,
+            "end_frame": 35,
+            "event_time_sec": 1.12,
+            "evidence_image_path": f"storage/evidence/{ev_file.name}",
+            "associated_emotion": "Unavailable",
+            "emotion_confidence": 0.0,
+            "review_status": "pending",
+            "reviewer_notes": "",
+        })
+        # Direct DB insertion without valid evidence must be refused by default
+        import pytest
+        with pytest.raises(ValueError):
+            incident_db.insert_incident({
+                "id": no_ev_id,
+                "video_id": "api_test_vid",
+                "source_filename": "security_cam_1.mp4",
+                "track_id": 6,
+                "behaviour_label": "Fall",
+                "confidence": 0.85,
+                "risk_level": "High",
+                "start_frame": 40,
+                "end_frame": 50,
+                "event_time_sec": 2.0,
+                "associated_emotion": "Unavailable",
+                "emotion_confidence": 0.0,
+                "review_status": "pending",
+                "reviewer_notes": "",
+            })
 
-    # Update review status via PATCH
-    res_patch = client.patch(f"/api/incidents/{test_id}/review", json={
-        "review_status": "reviewed",
-        "reviewer_notes": "Confirmed altercation between students. Dispatched campus safety officer.",
-        "reviewer_name": "Officer J. Smith (Badge #402)",
-    })
-    assert res_patch.status_code == 200
-    patch_data = res_patch.json()["incident"]
-    assert patch_data["review_status"] == "reviewed"
-    assert "Officer J. Smith" in patch_data["reviewed_by"]
-    assert "campus safety officer" in patch_data["reviewer_notes"]
-    print("  --> [PASS] PATCH /api/incidents/{id}/review successfully recorded auditor conclusions.")
+        # Seed a legacy pre-upgrade row explicitly to verify review rejection & archive filtering
+        incident_db.insert_incident({
+            "id": no_ev_id,
+            "video_id": "api_test_vid",
+            "source_filename": "security_cam_1.mp4",
+            "track_id": 6,
+            "behaviour_label": "Fall",
+            "confidence": 0.85,
+            "risk_level": "High",
+            "start_frame": 40,
+            "end_frame": 50,
+            "event_time_sec": 2.0,
+            "associated_emotion": "Unavailable",
+            "emotion_confidence": 0.0,
+            "review_status": "pending",
+            "reviewer_notes": "",
+        }, require_valid_evidence=False)
 
-    # Filter by reviewed status
-    res_filter = client.get("/api/incidents?status=reviewed")
-    assert res_filter.status_code == 200
-    filtered_ids = [i["id"] for i in res_filter.json()["incidents"]]
-    assert test_id in filtered_ids
-    print("  --> [PASS] Filtered search by review status succeeded.")
+        # Retrieve via API
+        res_get = client.get(f"/api/incidents/{test_id}")
+        assert res_get.status_code == 200
+        inc_data = res_get.json()["incident"]
+        assert inc_data["id"] == test_id
+        assert inc_data["review_status"] == "pending"
+        assert inc_data["has_evidence"] is True
+        assert "evidence_image_path" not in inc_data, "Absolute local file path must NEVER be exposed in public API!"
+        assert "ethics_notice" in inc_data, "Ethics notice must be present"
+        print("  --> [PASS] GET /api/incidents/{id} returned sanitized record with ethics notice.")
 
-    # Delete test incident
-    res_del = client.delete(f"/api/incidents/{test_id}")
-    assert res_del.status_code == 200
-    res_get_deleted = client.get(f"/api/incidents/{test_id}")
-    assert res_get_deleted.status_code == 404
-    print("  --> [PASS] DELETE /api/incidents/{id} safely deleted test record.")
+        # Active pending dashboard (default) shows test_id, excludes legacy no_ev_id
+        active_before = [i["id"] for i in client.get("/api/incidents").json()["incidents"]]
+        assert test_id in active_before
+        assert no_ev_id not in active_before
+
+        # No-evidence incident must be rejected by PATCH review without changing status
+        res_no_ev_patch = client.patch(f"/api/incidents/{no_ev_id}/review", json={
+            "review_status": "reviewed",
+            "reviewer_notes": "Should be rejected",
+            "reviewer_name": "Officer J. Smith",
+        })
+        assert res_no_ev_patch.status_code == 400
+        assert client.get(f"/api/incidents/{no_ev_id}").json()["incident"]["review_status"] == "pending"
+        print("  --> [PASS] PATCH /api/incidents/{id}/review rejected incident without valid evidence.")
+
+        # Valid-evidence incident update review status via PATCH
+        res_patch = client.patch(f"/api/incidents/{test_id}/review", json={
+            "review_status": "reviewed",
+            "reviewer_notes": "Confirmed altercation between students. Dispatched campus safety officer.",
+            "reviewer_name": "Officer J. Smith (Badge #402)",
+        })
+        assert res_patch.status_code == 200
+        patch_data = res_patch.json()["incident"]
+        assert patch_data["review_status"] == "reviewed"
+        assert "Officer J. Smith" in patch_data["reviewed_by"]
+        assert "campus safety officer" in patch_data["reviewer_notes"]
+        print("  --> [PASS] PATCH /api/incidents/{id}/review successfully recorded auditor conclusions.")
+
+        # After audit: test_id disappears from active pending dashboard & appears in reviewed history
+        active_after = [i["id"] for i in client.get("/api/incidents").json()["incidents"]]
+        assert test_id not in active_after
+
+        # Filter by reviewed status
+        res_filter = client.get("/api/incidents?status=reviewed")
+        assert res_filter.status_code == 200
+        filtered_ids = [i["id"] for i in res_filter.json()["incidents"]]
+        assert test_id in filtered_ids
+        assert no_ev_id not in filtered_ids
+        print("  --> [PASS] Filtered search by review status succeeded.")
+    finally:
+        # Delete test incidents cleanly
+        res_del = client.delete(f"/api/incidents/{test_id}")
+        assert res_del.status_code == 200
+        client.delete(f"/api/incidents/{no_ev_id}")
+        if ev_file.exists():
+            ev_file.unlink()
+        res_get_deleted = client.get(f"/api/incidents/{test_id}")
+        assert res_get_deleted.status_code == 404
+        print("  --> [PASS] DELETE /api/incidents/{id} safely deleted test record.")
 
 
 def main():

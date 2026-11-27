@@ -25,35 +25,206 @@ import time
 import uuid
 import json
 import sqlite3
-from pathlib import Path
-from typing import Dict, List, Optional, Any, Tuple
+import threading
+from collections import OrderedDict
+from contextlib import contextmanager
+from pathlib import Path, PurePosixPath
+from typing import Dict, List, Optional, Any, Tuple, Union
 import cv2
 import numpy as np
+from PIL import Image, UnidentifiedImageError
 
-ROOT_DIR = Path(__file__).resolve().parent.parent.parent.parent
-STORAGE_DIR = ROOT_DIR / "storage"
-EVIDENCE_DIR = STORAGE_DIR / "evidence"
-DB_PATH = STORAGE_DIR / "incidents.db"
+_SERVICE_ROOT = Path(__file__).resolve().parent.parent.parent.parent
+if str(_SERVICE_ROOT) not in sys.path:
+    sys.path.insert(0, str(_SERVICE_ROOT))
 
-# Ensure storage directories exist
-EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
+from backend.app.config import (
+    PROJECT_ROOT as ROOT_DIR,
+    STORAGE_DIR,
+    EVIDENCE_DIR,
+    DB_PATH,
+    ensure_storage_directories,
+    resolve_storage_asset,
+)
+
+# Ensure local installation storage directories exist
+ensure_storage_directories()
+
+
+def _resolve_db_path(db_path: Optional[Union[str, Path]]) -> Union[Path, str]:
+    """Resolves database path anchored to installation root rather than CWD."""
+    if db_path is None:
+        return DB_PATH.resolve()
+    if str(db_path) == ":memory:":
+        return ":memory:"
+    candidate = Path(db_path)
+    if not candidate.is_absolute():
+        candidate = ROOT_DIR / candidate
+    return candidate.resolve()
+
+
+ALLOWED_EVIDENCE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+_EVIDENCE_CACHE_MAX = 2048
+_evidence_validation_cache: OrderedDict[Tuple[str, int, int], Tuple[bool, str]] = OrderedDict()
+_evidence_cache_lock = threading.Lock()
+
+
+def resolve_approved_evidence_path(
+    raw_path: Optional[str],
+    approved_evidence_dir: Optional[Path] = None,
+) -> Tuple[Optional[Path], str]:
+    """
+    Safely resolves an evidence path strictly within the approved evidence storage
+    directory, blocking null bytes, path traversal ('..'), symlinks escaping the root,
+    and references to non-evidence directories.
+    """
+    if not raw_path or not isinstance(raw_path, str):
+        return None, "Evidence path is missing."
+    if "\x00" in raw_path:
+        return None, "Evidence path contains invalid null bytes."
+
+    normalized = raw_path.strip().replace("\\", "/")
+    if not normalized:
+        return None, "Evidence path is empty."
+    if ".." in PurePosixPath(normalized).parts:
+        return None, "Path traversal segments are not permitted in evidence paths."
+
+    default_ev_dir = EVIDENCE_DIR.resolve()
+    approved_root = approved_evidence_dir.resolve() if approved_evidence_dir is not None else default_ev_dir
+
+    candidate_input = normalized.lstrip("./") if normalized.startswith("./") else normalized
+    p = Path(candidate_input)
+
+    try:
+        if p.is_absolute():
+            candidate = p.resolve()
+        elif approved_root == default_ev_dir:
+            candidate = resolve_storage_asset(candidate_input)
+        else:
+            if candidate_input.startswith("storage/evidence/"):
+                subpath = candidate_input[len("storage/evidence/"):]
+                candidate = (approved_root / subpath).resolve()
+            elif candidate_input.startswith("storage/"):
+                subpath = candidate_input[len("storage/"):]
+                base = STORAGE_DIR.resolve() if approved_root.is_relative_to(STORAGE_DIR.resolve()) else approved_root.parent
+                candidate = (base / subpath).resolve()
+            else:
+                candidate = (ROOT_DIR / candidate_input).resolve()
+    except (OSError, ValueError):
+        return None, "Evidence path could not be resolved."
+
+    if candidate == approved_root or not candidate.is_relative_to(approved_root):
+        return None, "Evidence path resolves outside the approved evidence storage directory."
+
+    return candidate, ""
+
+
+def validate_evidence_file(
+    raw_path: Optional[str],
+    approved_evidence_dir: Optional[Path] = None,
+    *,
+    fresh: bool = False,
+) -> Tuple[bool, Optional[Path], str]:
+    """
+    Validates that an evidence reference points to a real, accessible, non-empty,
+    decodable image strictly inside the approved evidence directory.
+    Uses stat-keyed validation memoization (path, mtime_ns, size) without storing
+    decoded image buffers in memory.
+    """
+    resolved, err = resolve_approved_evidence_path(raw_path, approved_evidence_dir=approved_evidence_dir)
+    if resolved is None:
+        return False, None, err
+
+    if resolved.suffix.lower() not in ALLOWED_EVIDENCE_EXTENSIONS:
+        return False, None, f"Unsupported evidence file extension '{resolved.suffix}'."
+
+    try:
+        if not resolved.exists() or not resolved.is_file():
+            return False, None, "Evidence image file does not exist on disk."
+        st = resolved.stat()
+    except OSError:
+        return False, None, "Evidence image file is inaccessible on disk."
+
+    if st.st_size <= 0:
+        return False, None, "Evidence image file is empty (0 bytes)."
+
+    cache_key = (str(resolved), st.st_mtime_ns, st.st_size)
+    if not fresh:
+        with _evidence_cache_lock:
+            cached = _evidence_validation_cache.get(cache_key)
+            if cached is not None:
+                _evidence_validation_cache.move_to_end(cache_key)
+                is_ok, reason = cached
+                if is_ok and not os.access(resolved, os.R_OK):
+                    return False, None, "Evidence image file is not readable."
+                return (True, resolved, "") if is_ok else (False, None, reason)
+
+    reason = ""
+    is_valid = False
+    try:
+        with open(resolved, "rb") as fh:
+            with Image.open(fh) as img:
+                img.verify()
+        with open(resolved, "rb") as fh:
+            with Image.open(fh) as img:
+                w, h = img.size
+                if w <= 0 or h <= 0:
+                    raise ValueError("Image dimensions must be positive.")
+                img.load()
+        is_valid = True
+    except PermissionError:
+        reason = "Evidence image file is not readable due to file permissions."
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        reason = f"Evidence image file is corrupted or unreadable: {exc}"
+    except Exception as exc:
+        reason = f"Evidence image validation failed: {exc}"
+
+    with _evidence_cache_lock:
+        _evidence_validation_cache[cache_key] = (is_valid, reason)
+        _evidence_validation_cache.move_to_end(cache_key)
+        while len(_evidence_validation_cache) > _EVIDENCE_CACHE_MAX:
+            _evidence_validation_cache.popitem(last=False)
+
+    return (True, resolved, "") if is_valid else (False, None, reason)
 
 
 class IncidentDatabase:
     """Manages SQLite storage for sessions, tracks, incidents, evidence, and audit logs."""
 
-    def __init__(self, db_path: Path = DB_PATH):
-        self.db_path = db_path
+    def __init__(
+        self,
+        db_path: Optional[Union[str, Path]] = None,
+        evidence_dir: Optional[Union[str, Path]] = None,
+    ):
+        self.db_path = _resolve_db_path(db_path)
+        self.evidence_dir: Optional[Path] = Path(evidence_dir).resolve() if evidence_dir is not None else None
         self._init_db()
 
-    def _get_connection(self) -> sqlite3.Connection:
+    def get_approved_evidence_dir(self) -> Path:
+        """Returns the approved evidence directory for path containment checks."""
+        return self.evidence_dir if self.evidence_dir is not None else EVIDENCE_DIR.resolve()
+
+    @contextmanager
+    def _get_connection(self):
         conn = sqlite3.connect(str(self.db_path), timeout=15.0)
         conn.row_factory = sqlite3.Row
-        return conn
+        conn.execute("PRAGMA busy_timeout = 15000;")
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
     def _init_db(self) -> None:
         """Initializes database schema with safe migrations for existing tables."""
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        is_memory = self.db_path == ":memory:"
+        db_existed = (
+            not is_memory
+            and Path(self.db_path).exists()
+            and Path(self.db_path).stat().st_size > 0
+        )
+        if not is_memory:
+            Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         with self._get_connection() as conn:
             cursor = conn.cursor()
 
@@ -226,19 +397,38 @@ class IncidentDatabase:
 
             conn.commit()
 
+            cursor.execute("SELECT COUNT(*) FROM incidents;")
+            inc_count = cursor.fetchone()[0]
+            cursor.execute("SELECT COUNT(*) FROM analysis_sessions;")
+            sess_count = cursor.fetchone()[0]
+            if not db_existed:
+                print(f"[IncidentDB] Initialized fresh empty local database at: {self.db_path}")
+            else:
+                print(
+                    f"[IncidentDB] Opened existing local database at: {self.db_path} "
+                    f"({inc_count} incidents, {sess_count} sessions)"
+                )
+
     # -------------------------------------------------------------------------
     # Analysis Sessions
     # -------------------------------------------------------------------------
 
-    def create_session(self, session_data: Dict[str, Any]) -> str:
+    def create_session(self, session_data: Optional[Dict[str, Any]] = None, **kwargs) -> str:
         """Creates a new analysis session record."""
-        session_id = session_data.get("id") or f"ses_{uuid.uuid4().hex[:10]}"
+        data = dict(session_data) if isinstance(session_data, dict) else {}
+        data.update(kwargs)
+
+        session_id = data.get("session_id") or data.get("id") or f"ses_{uuid.uuid4().hex[:10]}"
         now = time.time()
-        metrics = session_data.get("metrics_json")
+        meta = data.get("meta") or {}
+        metrics = data.get("metrics_json") or meta
         if isinstance(metrics, dict):
             metrics_str = json.dumps(metrics)
         else:
             metrics_str = metrics or "{}"
+
+        video_id = data.get("video_id") or meta.get("rtsp_url") or f"cctv_{session_id}"
+        source_filename = data.get("source_filename") or meta.get("rtsp_url") or "IP CCTV Stream"
 
         with self._get_connection() as conn:
             cursor = conn.cursor()
@@ -248,13 +438,13 @@ class IncidentDatabase:
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
             """, (
                 session_id,
-                session_data["video_id"],
-                session_data["source_filename"],
-                int(session_data.get("total_frames", 0)),
-                float(session_data.get("fps", 25.0)),
-                session_data.get("status", "processing"),
-                float(session_data.get("created_at", now)),
-                session_data.get("completed_at"),
+                video_id,
+                source_filename,
+                int(data.get("total_frames", 0)),
+                float(data.get("fps", 25.0)),
+                data.get("status", "processing"),
+                float(data.get("created_at", now)),
+                data.get("completed_at"),
                 metrics_str,
             ))
             conn.commit()
@@ -263,17 +453,25 @@ class IncidentDatabase:
     def update_session(
         self,
         session_id: str,
-        status: str,
+        status: Any = "completed",
         completed_at: Optional[float] = None,
         metrics: Optional[Dict[str, Any]] = None,
+        **kwargs,
     ) -> bool:
         """Updates session status, completion timestamp, and summary metrics."""
+        # Gracefully handle dict passed as second positional argument
+        if isinstance(status, dict):
+            update_dict = status
+            status = update_dict.get("status", "stopped")
+            completed_at = update_dict.get("completed_at") or update_dict.get("stopped_at") or time.time()
+            metrics = update_dict.get("metrics") or update_dict.get("metrics_json") or metrics
+
         metrics_str = json.dumps(metrics) if isinstance(metrics, dict) else metrics
         with self._get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute("""
                 UPDATE analysis_sessions
-                SET status = ?,
+                SET status = COALESCE(?, status),
                     completed_at = COALESCE(?, completed_at),
                     metrics_json = COALESCE(?, metrics_json)
                 WHERE id = ?;
@@ -295,6 +493,11 @@ class IncidentDatabase:
             except Exception:
                 res["metrics"] = {}
             return res
+
+    def get_session_meta(self, session_id: str) -> Optional[Dict[str, Any]]:
+        """Retrieves parsed session metrics/meta dict for a session."""
+        sess = self.get_session(session_id)
+        return sess.get("metrics") if sess else None
 
     def list_sessions(self, video_id: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
         """Lists analysis sessions, optionally filtered by video_id."""
@@ -423,11 +626,32 @@ class IncidentDatabase:
     # Incidents
     # -------------------------------------------------------------------------
 
-    def insert_incident(self, incident: Dict[str, Any]) -> str:
-        """Inserts or replaces an incident record and synchronizes evidence."""
+    def insert_incident(
+        self,
+        incident: Dict[str, Any],
+        *,
+        require_valid_evidence: bool = True,
+    ) -> str:
+        """
+        Inserts or replaces an incident record and synchronizes evidence.
+        When require_valid_evidence=True (default for all runtime flows), rejects any
+        incident lacking a real, accessible, non-empty, decodable evidence image on disk.
+        """
         now = time.time()
         inc_id = incident.get("id") or f"inc_{uuid.uuid4().hex[:10]}"
         sess_id = incident.get("session_id")
+        img_path = incident.get("evidence_image_path")
+
+        if require_valid_evidence:
+            is_ok, _, reason = validate_evidence_file(
+                img_path,
+                approved_evidence_dir=self.get_approved_evidence_dir(),
+                fresh=True,
+            )
+            if not is_ok:
+                raise ValueError(
+                    f"Incident '{inc_id}' cannot be stored without valid, accessible evidence ({reason})."
+                )
 
         with self._get_connection() as conn:
             cursor = conn.cursor()
@@ -503,18 +727,183 @@ class IncidentDatabase:
             """, (int(end_frame), float(confidence), now, inc_id))
             conn.commit()
 
+    def _fetch_evidence_rows_by_incident(
+        self,
+        incident_ids: List[str],
+    ) -> Dict[str, List[Dict[str, Any]]]:
+        """Batch-loads evidence table rows for a set of incident IDs using parameterized SQL."""
+        grouped: Dict[str, List[Dict[str, Any]]] = {iid: [] for iid in incident_ids}
+        if not incident_ids:
+            return grouped
+
+        unique_ids = list(dict.fromkeys(incident_ids))
+        chunk_size = 400
+        with self._get_connection() as conn:
+            cursor = conn.cursor()
+            for i in range(0, len(unique_ids), chunk_size):
+                batch_ids = unique_ids[i : i + chunk_size]
+                placeholders = ",".join("?" for _ in batch_ids)
+                cursor.execute(
+                    f"""
+                    SELECT id, incident_id, session_id, frame_idx, timestamp_sec, file_path, created_at
+                    FROM evidence
+                    WHERE incident_id IN ({placeholders})
+                    ORDER BY frame_idx ASC, created_at ASC;
+                    """,
+                    batch_ids,
+                )
+                for row in cursor.fetchall():
+                    d = dict(row)
+                    grouped.setdefault(d["incident_id"], []).append(d)
+        return grouped
+
+    def get_valid_evidence_for_incidents(
+        self,
+        incidents: List[Dict[str, Any]],
+        *,
+        fresh: bool = False,
+    ) -> Dict[str, List[Dict[str, Any]]]:
+        """
+        Validates evidence references (evidence table rows + legacy evidence_image_path)
+        for each incident without loading image pixels into memory.
+        Returns a mapping {incident_id: [validated deduplicated evidence dicts]}.
+        """
+        if not incidents:
+            return {}
+
+        approved_dir = self.get_approved_evidence_dir()
+        ev_map = self._fetch_evidence_rows_by_incident([inc["id"] for inc in incidents])
+        validated_by_incident: Dict[str, List[Dict[str, Any]]] = {}
+
+        for inc in incidents:
+            inc_id = inc["id"]
+            candidates: List[Dict[str, Any]] = []
+            for row in ev_map.get(inc_id, []):
+                candidates.append({
+                    "evidence_id": row["id"],
+                    "file_path": row.get("file_path"),
+                    "frame_idx": row.get("frame_idx"),
+                    "timestamp_sec": row.get("timestamp_sec"),
+                    "source": "evidence_table",
+                })
+
+            legacy_path = inc.get("evidence_image_path")
+            if legacy_path and isinstance(legacy_path, str) and legacy_path.strip():
+                candidates.append({
+                    "evidence_id": f"legacy_{inc_id}",
+                    "file_path": legacy_path,
+                    "frame_idx": inc.get("start_frame"),
+                    "timestamp_sec": inc.get("event_time_sec"),
+                    "source": "legacy_column",
+                })
+
+            valid_items: List[Dict[str, Any]] = []
+            seen_resolved: set[str] = set()
+            for cand in candidates:
+                is_ok, resolved, _ = validate_evidence_file(
+                    cand.get("file_path"),
+                    approved_evidence_dir=approved_dir,
+                    fresh=fresh,
+                )
+                if not is_ok or resolved is None:
+                    continue
+                norm_key = str(resolved).lower() if os.name == "nt" else str(resolved)
+                if norm_key in seen_resolved:
+                    continue
+                seen_resolved.add(norm_key)
+                valid_items.append({
+                    "evidence_id": cand["evidence_id"],
+                    "resolved_path": resolved,
+                    "frame_idx": cand["frame_idx"],
+                    "timestamp_sec": cand["timestamp_sec"],
+                    "source": cand["source"],
+                })
+
+            validated_by_incident[inc_id] = valid_items
+
+        return validated_by_incident
+
+    def resolve_incident_evidence_file(
+        self,
+        incident_id: str,
+        evidence_id: Optional[str] = None,
+        *,
+        fresh: bool = True,
+    ) -> Tuple[Optional[Path], str]:
+        """
+        Resolves and validates an accessible evidence image on disk for an incident.
+        Optionally targets a specific evidence record belonging to that incident.
+        """
+        inc = self.get_incident(incident_id)
+        if not inc:
+            return None, f"Incident '{incident_id}' not found."
+
+        approved_dir = self.get_approved_evidence_dir()
+        ev_rows = self._fetch_evidence_rows_by_incident([incident_id]).get(incident_id, [])
+
+        if evidence_id:
+            target_cand = None
+            for row in ev_rows:
+                if row["id"] == evidence_id:
+                    target_cand = row.get("file_path")
+                    break
+            if target_cand is None and evidence_id == f"legacy_{incident_id}":
+                target_cand = inc.get("evidence_image_path")
+            if target_cand is None:
+                return None, f"Evidence item '{evidence_id}' not found for incident '{incident_id}'."
+            is_ok, resolved, reason = validate_evidence_file(
+                target_cand,
+                approved_evidence_dir=approved_dir,
+                fresh=fresh,
+            )
+            return (resolved, "") if is_ok else (None, reason)
+
+        valid_items = self.get_valid_evidence_for_incidents([inc], fresh=fresh).get(incident_id, [])
+        if valid_items:
+            return valid_items[0]["resolved_path"], ""
+
+        # Compute specific rejection reason from available references
+        raw_refs = [r.get("file_path") for r in ev_rows if r.get("file_path")]
+        if inc.get("evidence_image_path"):
+            raw_refs.append(inc.get("evidence_image_path"))
+        if not raw_refs:
+            return None, "No evidence record or screenshot exists for this incident."
+
+        _, _, last_reason = validate_evidence_file(
+            raw_refs[0],
+            approved_evidence_dir=approved_dir,
+            fresh=fresh,
+        )
+        return None, (last_reason or "Evidence screenshot is unavailable or invalid.")
+
     def update_review(
         self,
         incident_id: str,
         review_status: str,
         reviewer_notes: str,
-        reviewer_name: Optional[str] = None
+        reviewer_name: Optional[str] = None,
+        *,
+        require_valid_evidence: bool = True,
     ) -> bool:
-        """Updates reviewer status and auditor notes for an incident."""
+        """
+        Updates reviewer status and auditor notes for an incident.
+        Rejects review changes if require_valid_evidence=True and no accessible valid
+        evidence screenshot exists on disk.
+        """
         now = time.time()
-        valid_statuses = {"pending", "reviewed", "dismissed"}
+        valid_statuses = {"pending", "reviewed", "dismissed", "audited"}
         if review_status.lower() not in valid_statuses:
             raise ValueError(f"Invalid review status '{review_status}'. Must be one of {valid_statuses}")
+
+        if require_valid_evidence:
+            existing = self.get_incident(incident_id)
+            if not existing:
+                return False
+            ev_path, reason = self.resolve_incident_evidence_file(incident_id, fresh=True)
+            if ev_path is None:
+                raise ValueError(
+                    f"Incident '{incident_id}' cannot be reviewed without valid, accessible evidence ({reason})."
+                )
 
         with self._get_connection() as conn:
             cursor = conn.cursor()
@@ -547,6 +936,48 @@ class IncidentDatabase:
                 return None
             return dict(row)
 
+    def _build_incident_filter_sql(
+        self,
+        video_id: Optional[str] = None,
+        session_id: Optional[str] = None,
+        review_status: Optional[str] = None,
+        behaviour_label: Optional[str] = None,
+        require_evidence_ref: bool = False,
+    ) -> Tuple[str, List[Any]]:
+        """Builds a parameterized WHERE suffix for incident queries."""
+        where_clauses: List[str] = []
+        params: List[Any] = []
+
+        if video_id:
+            where_clauses.append("video_id = ?")
+            params.append(video_id)
+        if session_id:
+            where_clauses.append("session_id = ?")
+            params.append(session_id)
+        if review_status:
+            norm_status = str(review_status).strip().lower()
+            if norm_status in {"history", "closed", "completed", "audited"}:
+                where_clauses.append("LOWER(review_status) IN ('reviewed', 'dismissed', 'audited')")
+            elif norm_status == "reviewed":
+                where_clauses.append("LOWER(review_status) IN ('reviewed', 'audited')")
+            elif norm_status != "all":
+                where_clauses.append("LOWER(review_status) = LOWER(?)")
+                params.append(norm_status)
+        if behaviour_label:
+            where_clauses.append("LOWER(behaviour_label) = LOWER(?)")
+            params.append(behaviour_label)
+        if require_evidence_ref:
+            where_clauses.append(
+                "("
+                "EXISTS (SELECT 1 FROM evidence e WHERE e.incident_id = incidents.id AND e.file_path IS NOT NULL AND TRIM(e.file_path) != '') "
+                "OR (evidence_image_path IS NOT NULL AND TRIM(evidence_image_path) != '')"
+                ")"
+            )
+
+        if not where_clauses:
+            return "", params
+        return " AND " + " AND ".join(where_clauses), params
+
     def list_incidents(
         self,
         video_id: Optional[str] = None,
@@ -554,59 +985,71 @@ class IncidentDatabase:
         review_status: Optional[str] = None,
         behaviour_label: Optional[str] = None,
         limit: int = 100,
-        offset: int = 0
+        offset: int = 0,
+        evidence_only: bool = False,
+        fresh_evidence: bool = False,
     ) -> Tuple[List[Dict[str, Any]], int]:
-        """Lists incidents with optional filtering by video, session, review status, or behaviour."""
-        query = "SELECT * FROM incidents WHERE 1=1"
-        count_query = "SELECT COUNT(*) FROM incidents WHERE 1=1"
-        params: List[Any] = []
+        """
+        Lists incidents with optional filtering by video, session, review status,
+        behaviour, or verified disk evidence availability.
+        """
+        filter_sql, params = self._build_incident_filter_sql(
+            video_id=video_id,
+            session_id=session_id,
+            review_status=review_status,
+            behaviour_label=behaviour_label,
+            require_evidence_ref=evidence_only,
+        )
 
-        if video_id:
-            query += " AND video_id = ?"
-            count_query += " AND video_id = ?"
-            params.append(video_id)
+        if not evidence_only:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute(f"SELECT COUNT(*) FROM incidents WHERE 1=1{filter_sql};", params)
+                total_count = cursor.fetchone()[0]
 
-        if session_id:
-            query += " AND session_id = ?"
-            count_query += " AND session_id = ?"
-            params.append(session_id)
+                query = f"SELECT * FROM incidents WHERE 1=1{filter_sql} ORDER BY created_at DESC LIMIT ? OFFSET ?;"
+                cursor.execute(query, params + [limit, offset])
+                rows = [dict(r) for r in cursor.fetchall()]
+                return rows, total_count
 
-        if review_status:
-            query += " AND LOWER(review_status) = LOWER(?)"
-            count_query += " AND LOWER(review_status) = LOWER(?)"
-            params.append(review_status)
+        # When evidence_only=True, stream candidate rows in batches, validate disk
+        # evidence safely, deduplicate to one row per incident, and paginate accurately.
+        eligible_rows: List[Dict[str, Any]] = []
+        batch_size = 200
+        db_offset = 0
+        base_sql = f"SELECT * FROM incidents WHERE 1=1{filter_sql} ORDER BY created_at DESC LIMIT ? OFFSET ?;"
 
-        if behaviour_label:
-            query += " AND LOWER(behaviour_label) = LOWER(?)"
-            count_query += " AND LOWER(behaviour_label) = LOWER(?)"
-            params.append(behaviour_label)
+        while True:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute(base_sql, params + [batch_size, db_offset])
+                batch = [dict(r) for r in cursor.fetchall()]
 
-        with self._get_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute(count_query, params)
-            total_count = cursor.fetchone()[0]
+            if not batch:
+                break
 
-            query += " ORDER BY created_at DESC LIMIT ? OFFSET ?;"
-            paginated_params = params + [limit, offset]
-            cursor.execute(query, paginated_params)
-            rows = [dict(r) for r in cursor.fetchall()]
+            valid_map = self.get_valid_evidence_for_incidents(batch, fresh=fresh_evidence)
+            for row in batch:
+                if valid_map.get(row["id"]):
+                    eligible_rows.append(row)
 
-            return rows, total_count
+            if len(batch) < batch_size:
+                break
+            db_offset += batch_size
+
+        total_eligible = len(eligible_rows)
+        return eligible_rows[offset : offset + limit], total_eligible
 
     def get_statistics(
         self,
         video_id: Optional[str] = None,
         session_id: Optional[str] = None
     ) -> Dict[str, Any]:
-        """Returns overall or scoped incident statistics."""
-        filter_sql = ""
-        params: List[Any] = []
-        if video_id:
-            filter_sql += " AND video_id = ?"
-            params.append(video_id)
-        if session_id:
-            filter_sql += " AND session_id = ?"
-            params.append(session_id)
+        """Returns overall or scoped incident statistics including valid evidence counts."""
+        filter_sql, params = self._build_incident_filter_sql(
+            video_id=video_id,
+            session_id=session_id,
+        )
 
         with self._get_connection() as conn:
             cursor = conn.cursor()
@@ -617,7 +1060,7 @@ class IncidentDatabase:
             cursor.execute(f"SELECT COUNT(*) FROM incidents WHERE LOWER(review_status) = 'pending'{filter_sql};", params)
             pending = cursor.fetchone()[0]
 
-            cursor.execute(f"SELECT COUNT(*) FROM incidents WHERE LOWER(review_status) = 'reviewed'{filter_sql};", params)
+            cursor.execute(f"SELECT COUNT(*) FROM incidents WHERE LOWER(review_status) IN ('reviewed', 'audited'){filter_sql};", params)
             reviewed = cursor.fetchone()[0]
 
             cursor.execute(f"SELECT COUNT(*) FROM incidents WHERE LOWER(review_status) = 'dismissed'{filter_sql};", params)
@@ -626,29 +1069,72 @@ class IncidentDatabase:
             cursor.execute(f"SELECT behaviour_label, COUNT(*) FROM incidents WHERE 1=1{filter_sql} GROUP BY behaviour_label;", params)
             by_behaviour = {row[0]: row[1] for row in cursor.fetchall()}
 
-            return {
-                "total_incidents": total,
-                "pending_review": pending,
-                "reviewed": reviewed,
-                "dismissed": dismissed,
-                "by_behaviour": by_behaviour,
-            }
+            ev_filter_sql, ev_params = self._build_incident_filter_sql(
+                video_id=video_id,
+                session_id=session_id,
+                require_evidence_ref=True,
+            )
+            cursor.execute(
+                f"SELECT id, review_status, evidence_image_path, start_frame, event_time_sec FROM incidents WHERE 1=1{ev_filter_sql};",
+                ev_params,
+            )
+            candidate_rows = [dict(r) for r in cursor.fetchall()]
+
+        valid_map = self.get_valid_evidence_for_incidents(candidate_rows, fresh=False)
+        ev_backed_total = 0
+        ev_backed_pending = 0
+        ev_backed_reviewed = 0
+        ev_backed_dismissed = 0
+        for row in candidate_rows:
+            if not valid_map.get(row["id"]):
+                continue
+            ev_backed_total += 1
+            st = (row.get("review_status") or "pending").lower()
+            if st == "pending":
+                ev_backed_pending += 1
+            elif st in ("reviewed", "audited"):
+                ev_backed_reviewed += 1
+            elif st == "dismissed":
+                ev_backed_dismissed += 1
+
+        return {
+            "total_incidents": total,
+            "pending_review": pending,
+            "reviewed": reviewed,
+            "dismissed": dismissed,
+            "by_behaviour": by_behaviour,
+            "evidence_backed_count": ev_backed_total,
+            "evidence_backed_pending": ev_backed_pending,
+            "evidence_backed_reviewed": ev_backed_reviewed,
+            "evidence_backed_dismissed": ev_backed_dismissed,
+            "evidence_backed_history": ev_backed_reviewed + ev_backed_dismissed,
+            "without_evidence_count": max(0, total - ev_backed_total),
+        }
 
     def delete_incident(self, incident_id: str) -> bool:
-        """Deletes an incident and removes any associated evidence image file."""
+        """Deletes an incident and removes any associated evidence image file within approved storage."""
         incident = self.get_incident(incident_id)
         if not incident:
             return False
 
-        # Safely remove evidence image
-        img_path = incident.get("evidence_image_path")
-        if img_path:
-            full_path = ROOT_DIR / img_path if not Path(img_path).is_absolute() else Path(img_path)
+        ev_rows = self._fetch_evidence_rows_by_incident([incident_id]).get(incident_id, [])
+        paths_to_check: List[str] = [r["file_path"] for r in ev_rows if r.get("file_path")]
+        if incident.get("evidence_image_path"):
+            paths_to_check.append(incident["evidence_image_path"])
+
+        storage_root = STORAGE_DIR.resolve()
+        approved_ev_root = self.get_approved_evidence_dir()
+        for raw_p in paths_to_check:
             try:
-                if full_path.exists():
+                norm = str(raw_p).strip().replace("\\", "/")
+                if not norm or "\x00" in norm or ".." in PurePosixPath(norm).parts:
+                    continue
+                full_path = resolve_storage_asset(norm)
+                in_safe_root = full_path.is_relative_to(storage_root) or full_path.is_relative_to(approved_ev_root)
+                if in_safe_root and full_path.exists() and full_path.is_file():
                     full_path.unlink()
             except Exception as e:
-                print(f"[IncidentDB] Warning deleting evidence file {img_path}: {e}")
+                print(f"[IncidentDB] Warning deleting evidence file {raw_p}: {e}")
 
         with self._get_connection() as conn:
             cursor = conn.cursor()
@@ -681,24 +1167,45 @@ class IncidentDatabase:
     # -------------------------------------------------------------------------
 
     def create_verified_person(self, person_data: Dict[str, Any]) -> str:
-        """Registers an authorized official person record in the registry."""
-        p_id = person_data.get("id") or f"per_{uuid.uuid4().hex[:8]}"
+        """Registers or updates an authorized official person record while preserving PK IDs."""
+        official_id = str(person_data.get("official_id") or "").strip()
+        full_name = str(person_data.get("full_name") or "").strip()
+        if not official_id or not full_name:
+            raise ValueError("Both official_id and full_name are required.")
+
+        role = str(person_data.get("role") or "student").strip() or "student"
+        photo_path = person_data.get("profile_photo_path")
+        notes = person_data.get("notes") or ""
+        requested_id = person_data.get("id")
         now = time.time()
+
         with self._get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("""
-                INSERT OR REPLACE INTO verified_persons (
-                    id, official_id, full_name, role, profile_photo_path, notes, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?);
-            """, (
-                p_id,
-                person_data["official_id"],
-                person_data["full_name"],
-                person_data.get("role", "student"),
-                person_data.get("profile_photo_path"),
-                person_data.get("notes", ""),
-                now,
-            ))
+            if requested_id:
+                cursor.execute(
+                    "SELECT id FROM verified_persons WHERE id = ? OR official_id = ?;",
+                    (requested_id, official_id),
+                )
+            else:
+                cursor.execute(
+                    "SELECT id FROM verified_persons WHERE official_id = ?;",
+                    (official_id,),
+                )
+            existing = cursor.fetchone()
+            if existing is not None:
+                p_id = existing["id"]
+                cursor.execute("""
+                    UPDATE verified_persons
+                    SET official_id = ?, full_name = ?, role = ?, profile_photo_path = ?, notes = ?
+                    WHERE id = ?;
+                """, (official_id, full_name, role, photo_path, notes, p_id))
+            else:
+                p_id = requested_id or f"per_{uuid.uuid4().hex[:8]}"
+                cursor.execute("""
+                    INSERT INTO verified_persons (
+                        id, official_id, full_name, role, profile_photo_path, notes, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?);
+                """, (p_id, official_id, full_name, role, photo_path, notes, now))
             conn.commit()
         return p_id
 
@@ -726,15 +1233,28 @@ class IncidentDatabase:
         notes: str = ""
     ) -> str:
         """Links a temporary tracking ID to an authorized person record upon human review."""
+        lookup_key = str(person_id or "").strip()
+        if not lookup_key:
+            raise ValueError("A valid person_id or official_id is required.")
+
         assoc_id = f"asc_{session_id}_{track_id}"
         now = time.time()
         with self._get_connection() as conn:
             cursor = conn.cursor()
+            cursor.execute(
+                "SELECT id FROM verified_persons WHERE id = ? OR official_id = ?;",
+                (lookup_key, lookup_key),
+            )
+            person_row = cursor.fetchone()
+            if person_row is None:
+                raise ValueError(f"Verified person '{lookup_key}' not found in registry.")
+            canonical_person_id = person_row["id"]
+
             cursor.execute("""
                 INSERT OR REPLACE INTO person_track_associations (
                     id, session_id, track_id, person_id, linked_by, linked_at, notes
                 ) VALUES (?, ?, ?, ?, ?, ?, ?);
-            """, (assoc_id, session_id, int(track_id), person_id, linked_by, now, notes))
+            """, (assoc_id, session_id, int(track_id), canonical_person_id, linked_by, now, notes))
             conn.commit()
         return assoc_id
 
@@ -765,14 +1285,18 @@ class IncidentDetector:
         min_persistence_frames: int = 2,
         cooldown_frames: int = 45,
         min_confidence: float = 0.50,
-        evidence_dir: Path = EVIDENCE_DIR,
+        evidence_dir: Optional[Union[str, Path]] = None,
         session_id: Optional[str] = None,
     ):
         self.db = db or IncidentDatabase()
         self.min_persistence_frames = max(1, min_persistence_frames)
         self.cooldown_frames = max(5, cooldown_frames)
         self.min_confidence = min_confidence
-        self.evidence_dir = evidence_dir
+        if evidence_dir is None:
+            self.evidence_dir = EVIDENCE_DIR.resolve()
+        else:
+            ev_p = Path(evidence_dir)
+            self.evidence_dir = (ROOT_DIR / ev_p).resolve() if not ev_p.is_absolute() else ev_p.resolve()
         self.evidence_dir.mkdir(parents=True, exist_ok=True)
         self.session_id: Optional[str] = session_id
 
@@ -790,23 +1314,27 @@ class IncidentDetector:
 
     def process_frame(
         self,
-        frame_idx: int,
-        timestamp_sec: float,
-        annotated_frame: Optional[np.ndarray],
-        integrated_records: List[Dict[str, Any]],
-        video_id: str,
-        source_filename: str,
+        frame_idx: int = 0,
+        timestamp_sec: float = 0.0,
+        annotated_frame: Optional[np.ndarray] = None,
+        integrated_records: Optional[List[Dict[str, Any]]] = None,
+        video_id: str = "live_feed",
+        source_filename: str = "Live Feed",
+        **kwargs,
     ) -> List[str]:
         """
         Processes a single frame's integrated records, updating track states and recording
         incidents when body behaviour reports a verified High Risk prediction on a persistent track.
-
-        Strict Rules:
-        - Only persistent positive tracks (tid > 0) can trigger incidents.
-        - Negative pseudo-tracks (tid < 0) are ephemeral unassigned detections and are ignored.
-        - Facial emotion ALONE must NEVER trigger an incident.
-        - Ongoing events update frame span instead of creating duplicate records.
         """
+        if "frame" in kwargs and annotated_frame is None:
+            annotated_frame = kwargs["frame"]
+        if "frame_index" in kwargs and frame_idx == 0:
+            frame_idx = kwargs["frame_index"]
+        if "session_id" in kwargs and (video_id == "live_feed" or not video_id):
+            video_id = kwargs["session_id"]
+        if integrated_records is None:
+            integrated_records = kwargs.get("records") or []
+
         new_incidents_in_frame: List[str] = []
         active_tids_in_frame = set()
 
@@ -881,9 +1409,15 @@ class IncidentDetector:
                         state["event_start_time"] = round(timestamp_sec, 2)
 
                     if state["consecutive_high_frames"] >= self.min_persistence_frames:
-                        # Persistence threshold reached: Record genuine incident!
+                        # Persistence threshold reached: capture and validate evidence before creating any record
                         inc_id = f"inc_{video_id[:8]}_{tid}_{frame_idx}"
                         evidence_rel_path = self._save_evidence_screenshot(inc_id, annotated_frame)
+                        if not evidence_rel_path:
+                            print(
+                                f"[IncidentDetector] Skipped incident {inc_id} (Track {tid}): "
+                                "valid accessible evidence screenshot is unavailable."
+                            )
+                            continue
 
                         # Decouple emotion telemetry cleanly
                         em_label = emotion.get("label", "Unavailable") if emotion.get("status") == "available" else "Unavailable"
@@ -914,13 +1448,13 @@ class IncidentDetector:
                         }
 
                         try:
-                            self.db.insert_incident(incident_record)
+                            self.db.insert_incident(incident_record, require_valid_evidence=True)
                             state["active_incident_id"] = inc_id
                             self.session_incidents.append(inc_id)
                             new_incidents_in_frame.append(inc_id)
                             print(f"[IncidentDetector] Recorded High Risk Incident: {inc_id} ({beh_label}, Conf: {b_conf:.2f}, Track: {tid})")
                         except Exception as e:
-                            print(f"[IncidentDetector] Database error recording incident {inc_id}: {e}")
+                            print(f"[IncidentDetector] Skipping unpersisted incident {inc_id}: {e}")
             else:
                 # Normal or unavailable body behaviour for this track
                 state["consecutive_high_frames"] = 0
@@ -948,18 +1482,46 @@ class IncidentDetector:
         return new_incidents_in_frame
 
     def _save_evidence_screenshot(self, inc_id: str, frame: Optional[np.ndarray]) -> Optional[str]:
-        """Safely saves an annotated frame screenshot as evidence."""
-        if frame is None or frame.size == 0:
+        """
+        Safely saves an annotated frame screenshot as evidence and verifies the written
+        file exists, is non-empty, accessible, and decodable before returning its path.
+        """
+        if frame is None or not isinstance(frame, np.ndarray) or frame.size == 0:
             return None
+        full_path = (self.evidence_dir / f"{inc_id}.jpg").resolve()
         try:
-            filename = f"{inc_id}.jpg"
-            full_path = self.evidence_dir / filename
-            cv2.imwrite(str(full_path), frame, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
+            self.evidence_dir.mkdir(parents=True, exist_ok=True)
+            wrote = cv2.imwrite(str(full_path), frame, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
+            if not wrote:
+                if full_path.exists():
+                    full_path.unlink(missing_ok=True)
+                return None
+
             try:
-                rel_path = str(full_path.relative_to(ROOT_DIR)).replace("\\", "/")
+                rel_to_storage = str(full_path.relative_to(STORAGE_DIR.resolve())).replace("\\", "/")
+                rel_path = f"storage/{rel_to_storage}"
             except ValueError:
-                rel_path = str(full_path).replace("\\", "/")
+                try:
+                    rel_path = str(full_path.relative_to(ROOT_DIR)).replace("\\", "/")
+                except ValueError:
+                    rel_path = str(full_path).replace("\\", "/")
+
+            is_ok, _, reason = validate_evidence_file(
+                rel_path,
+                approved_evidence_dir=self.evidence_dir,
+                fresh=True,
+            )
+            if not is_ok:
+                print(f"[IncidentDetector] Warning: invalid saved evidence for {inc_id} ({reason})")
+                full_path.unlink(missing_ok=True)
+                return None
+
             return rel_path
         except Exception as e:
             print(f"[IncidentDetector] Warning: failed to save evidence screenshot {inc_id}: {e}")
+            try:
+                if full_path.exists():
+                    full_path.unlink(missing_ok=True)
+            except OSError:
+                pass
             return None

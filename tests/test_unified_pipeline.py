@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import sys
 import os
+import types
 from pathlib import Path
 import cv2
 import numpy as np
@@ -62,36 +63,21 @@ def test_unit_missing_face_fallback(pipeline: VideoBehaviourPipeline):
     img = cv2.imread(str(person_img_path))
     assert img is not None, "Failed to load person_sample.jpg"
 
-    # Ensure at least one person detection by monkey‑patching YOLO predict
-
-    if not hasattr(pipeline, "_yolo_original_predict"):
-        pipeline._yolo_original_predict = pipeline.yolo.predict
-    def _mock_predict(self, img_input, *args, **kwargs):
-        # Return a single person detection covering most of the image
-        h, w, _ = img_input.shape
-        return [{
-            "bbox": [int(w * 0.1), int(h * 0.1), int(w * 0.9), int(h * 0.9)],
-            "confidence": 0.9,
-            "class_id": 0,
-        }]
-    pipeline.yolo.predict = types.MethodType(_mock_predict, pipeline.yolo)
+    pipeline.reset_all()
     annotated, records, faces = pipeline.process_frame(img, frame_idx=1, total_frames=1)
-    # Restore original YOLO predict
-    pipeline.yolo.predict = pipeline._yolo_original_predict
-
-    if not hasattr(pipeline, "_yolo_original_predict"):
-        pipeline._yolo_original_predict = pipeline.yolo.predict
-    def _mock_predict(self, img_input, *args, **kwargs):
-        h, w, _ = img_input.shape
-        return [{
-            "bbox": [int(w * 0.1), int(h * 0.1), int(w * 0.9), int(h * 0.9)],
-            "confidence": 0.9,
-            "class_id": 0,
-        }]
-    pipeline.yolo.predict = types.MethodType(_mock_predict, pipeline.yolo)
-    annotated, records, faces = pipeline.process_frame(img, frame_idx=1, total_frames=1)
-    # Restore original YOLO predict
-    pipeline.yolo.predict = pipeline._yolo_original_predict
+    if len(records) == 0:
+        # Fallback mock on yolo.track if asset doesn't trigger YOLO at default threshold
+        orig_track = pipeline.yolo.track
+        h, w, _ = img.shape
+        class _FakeBoxes:
+            xyxy = types.SimpleNamespace(cpu=lambda: types.SimpleNamespace(numpy=lambda: np.array([[w * 0.1, h * 0.1, w * 0.9, h * 0.9]], dtype=np.float32)))
+            conf = types.SimpleNamespace(cpu=lambda: types.SimpleNamespace(numpy=lambda: np.array([0.9], dtype=np.float32)))
+            id = types.SimpleNamespace(int=lambda: types.SimpleNamespace(cpu=lambda: types.SimpleNamespace(tolist=lambda: [1])))
+        pipeline.yolo.track = lambda *args, **kwargs: [types.SimpleNamespace(boxes=_FakeBoxes())]
+        try:
+            annotated, records, faces = pipeline.process_frame(img, frame_idx=1, total_frames=1)
+        finally:
+            pipeline.yolo.track = orig_track
     print(f"  --> Processed person sample: {len(records)} persons detected, {len(faces)} faces detected.")
     assert len(records) > 0, "Expected at least 1 person detected in person_sample.jpg"
 
