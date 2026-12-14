@@ -29,27 +29,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const inputPlaceholder = document.getElementById("inputPlaceholder");
   const annotatedPlaceholder = document.getElementById("annotatedPlaceholder");
 
-  // Summary Stat Elements
-  const statPersistentTracks = document.getElementById("statPersistentTracks");
-  const statInFrameCountPill = document.getElementById("statInFrameCountPill");
-  const statBehaviourPreds = document.getElementById("statBehaviourPreds");
-  const statEmotionPreds = document.getElementById("statEmotionPreds");
-  const statProcessingSpeed = document.getElementById("statProcessingSpeed");
-  const statIncidentsCount = document.getElementById("statIncidentsCount");
-  const statPendingCountPill = document.getElementById("statPendingCountPill");
 
-  // Telemetry Grid & Scrubber
-  const liveScrubberFrame = document.getElementById("liveScrubberFrame");
-  const liveFramePeopleCount = document.getElementById("liveFramePeopleCount");
-  const metricActiveTracks = document.getElementById("metricActiveTracks");
-  const totalTrackSessionsCount = document.getElementById("totalTrackSessionsCount");
-  const filterTracksAll = document.getElementById("filterTracksAll");
-  const filterTracksRisk = document.getElementById("filterTracksRisk");
-  const trackedPersonsGrid = document.getElementById("trackedPersonsGrid");
-  const emptyResultsPlaceholder = document.getElementById("emptyResultsPlaceholder");
-  const statsBreakdownGrid = document.getElementById("statsBreakdownGrid");
-  const behaviourDistList = document.getElementById("behaviourDistList");
-  const emotionDistList = document.getElementById("emotionDistList");
 
   // Incident Management Elements
   const btnOpenEvidenceReview = document.getElementById("btnOpenEvidenceReview");
@@ -136,8 +116,72 @@ document.addEventListener("DOMContentLoaded", () => {
   // Initialize
   checkSystemHealth();
   fetchSampleVideos();
-  fetchIncidents();
-  fetchIncidentStats();
+  restorePreviousMentorState();
+
+  // ==========================================================================
+  // 0. Restore Previous Mentor State & Dashboard Persistence
+  // ==========================================================================
+  async function restorePreviousMentorState() {
+    try {
+      const res = await fetch("/api/dashboard/latest-state");
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data) return;
+
+      if (data.has_previous_session && data.video_id) {
+        currentVideoId = data.video_id;
+        currentSessionId = data.session_id;
+        currentFPS = (data.analysis_result && data.analysis_result.video_fps) || 25.0;
+
+        // 1. Restore file selection card
+        displayFileSelection({
+          name: data.filename || "Previous Video",
+          size: data.file_size || 0,
+          frames: (data.analysis_result && data.analysis_result.total_frames_processed) || "?",
+          fps: currentFPS,
+          duration: (data.analysis_result && data.analysis_result.elapsed_seconds) || 0,
+        });
+
+        // 2. Mount Input Video Player
+        if (data.video_urls && data.video_urls.input) {
+          setVideoSource(videoPlayerInput, data.video_urls.input, inputPlaceholder);
+        }
+
+        // 3. Mount Annotated Video Player
+        if (data.has_annotated && data.video_urls && data.video_urls.annotated) {
+          setVideoSource(videoPlayerAnnotated, data.video_urls.annotated, annotatedPlaceholder);
+        }
+
+        // 4. Enable analyze button for re-run if desired
+        if (btnAnalyze) btnAnalyze.disabled = false;
+
+        // 5. Restore tracked people telemetry
+        if (data.analysis_result) {
+          latestTrackedPeople = data.analysis_result.tracked_people || [];
+        }
+
+        // 6. Update scope notice
+        if (incidentScopeNotice) {
+          incidentScopeNotice.textContent = `Showing pending evidence-backed incidents for active video (${currentVideoId})`;
+        }
+      } else if (data.has_uploaded_video && data.video_id) {
+        currentVideoId = data.video_id;
+        displayFileSelection({
+          name: data.filename || "Uploaded Video",
+          size: data.file_size || 0,
+        });
+        if (data.preview_url) {
+          setVideoSource(videoPlayerInput, data.preview_url, inputPlaceholder);
+        }
+        if (btnAnalyze) btnAnalyze.disabled = false;
+      }
+    } catch (err) {
+      console.warn("Could not restore previous mentor state:", err);
+    } finally {
+      fetchIncidents();
+      fetchIncidentStats();
+    }
+  }
 
   // ==========================================================================
   // 1. System Health Check
@@ -361,17 +405,6 @@ document.addEventListener("DOMContentLoaded", () => {
   function resetTelemetryView() {
     latestTrackedPeople = [];
     latestTelemetryTimeline = {};
-    if (trackedPersonsGrid) trackedPersonsGrid.innerHTML = "";
-    if (emptyResultsPlaceholder) {
-      emptyResultsPlaceholder.style.display = "block";
-      emptyResultsPlaceholder.textContent = "Run video analysis to inspect tracked students, body behaviour classes, and facial emotions.";
-    }
-    if (statsBreakdownGrid) statsBreakdownGrid.style.display = "none";
-    if (liveScrubberFrame) liveScrubberFrame.textContent = "Frame —";
-    if (liveFramePeopleCount) liveFramePeopleCount.textContent = "0 detected";
-    if (metricActiveTracks) metricActiveTracks.textContent = "0";
-    if (totalTrackSessionsCount) totalTrackSessionsCount.textContent = "0";
-    if (statInFrameCountPill) statInFrameCountPill.style.display = "none";
   }
 
   // ==========================================================================
@@ -399,6 +432,8 @@ document.addEventListener("DOMContentLoaded", () => {
       ? `/api/analyze/${encodeURIComponent(currentVideoId)}?max_frames=${encodeURIComponent(maxFrames)}`
       : `/api/analyze/${encodeURIComponent(currentVideoId)}`;
 
+    let analysisHandled = false;
+
     const pollInterval = setInterval(async () => {
       try {
         const progRes = await fetch(`/api/progress/${encodeURIComponent(currentVideoId)}`);
@@ -411,6 +446,21 @@ document.addEventListener("DOMContentLoaded", () => {
             if (progressBarFill) {
               progressBarFill.style.width = `${Math.min(100, prog.percent)}%`;
             }
+          } else if (prog.status === "completed" && prog.result && !analysisHandled) {
+            analysisHandled = true;
+            clearInterval(pollInterval);
+            if (progressBarFill) progressBarFill.style.width = "100%";
+            currentSessionId = prog.result.session_id;
+            currentFPS = prog.result.video_fps || currentFPS || 25.0;
+            renderAnalysisResults(prog.result);
+            showProcessing(false);
+            btnAnalyze.disabled = false;
+          } else if (prog.status === "failed" && !analysisHandled) {
+            analysisHandled = true;
+            clearInterval(pollInterval);
+            showError(prog.error || "Video analysis failed on server.");
+            showProcessing(false);
+            btnAnalyze.disabled = false;
           }
         }
       } catch (e) {}
@@ -423,15 +473,21 @@ document.addEventListener("DOMContentLoaded", () => {
         throw new Error(err.detail || "Video analysis failed on server.");
       }
 
-      if (progressBarFill) {
-        progressBarFill.style.width = "100%";
-      }
       const data = await res.json();
-      currentSessionId = data.session_id;
-      currentFPS = data.video_fps || currentFPS || 25.0;
-      renderAnalysisResults(data);
+      if (!analysisHandled) {
+        analysisHandled = true;
+        clearInterval(pollInterval);
+        if (progressBarFill) {
+          progressBarFill.style.width = "100%";
+        }
+        currentSessionId = data.session_id;
+        currentFPS = data.video_fps || currentFPS || 25.0;
+        renderAnalysisResults(data);
+      }
     } catch (err) {
-      showError(err.message);
+      if (!analysisHandled) {
+        showError(err.message);
+      }
     } finally {
       clearInterval(pollInterval);
       showProcessing(false);
@@ -448,314 +504,18 @@ document.addEventListener("DOMContentLoaded", () => {
   // ==========================================================================
   function renderAnalysisResults(data) {
     // 1. Mount Annotated Video Player
-    const annotatedUrl = data.video_urls.annotated;
+    const annotatedUrl = data.video_urls ? data.video_urls.annotated : "";
     setVideoSource(videoPlayerAnnotated, annotatedUrl, annotatedPlaceholder);
 
-    // 2. Populate Header Stats Cards
-    const stats = data.statistics;
-    statPersistentTracks.textContent = stats.persistent_tracks_count;
-    statBehaviourPreds.textContent = stats.total_behaviour_predictions;
-    statEmotionPreds.textContent = stats.total_emotion_predictions;
-    statProcessingSpeed.textContent = `${data.processing_fps} FPS`;
-
-    // 3. Update Telemetry Context Bar
-    if (metricActiveTracks) metricActiveTracks.textContent = stats.persistent_tracks_count;
-    if (totalTrackSessionsCount) totalTrackSessionsCount.textContent = stats.total_observed_tracks_count || stats.persistent_tracks_count;
-    if (liveFramePeopleCount) liveFramePeopleCount.textContent = `${stats.current_visible_detections || 0} detected`;
-    if (liveScrubberFrame) liveScrubberFrame.textContent = `Frame ${data.total_frames_processed}`;
-
-    if (statInFrameCountPill) {
-      statInFrameCountPill.textContent = `${stats.current_visible_detections || 0} in Frame`;
-      statInFrameCountPill.style.display = "inline-block";
-    }
-
-    // 4. Save Timeline and Render Tracked Individuals Grid
+    // 2. Retain tracked people telemetry in memory
     latestTrackedPeople = data.tracked_people || [];
-    renderTrackedPeopleGrid();
 
-    // 5. Render Distribution Bars
-    renderDistributions(stats.behaviour_distribution, stats.emotion_distribution);
-    statsBreakdownGrid.style.display = "grid";
-
-    // 6. Refresh Incident Management Log
+    // 3. Refresh Incident Management Log
     fetchIncidents();
     fetchIncidentStats();
     if (data.recorded_incidents_count && data.recorded_incidents_count > 0) {
       showToast(`Detected & recorded ${data.recorded_incidents_count} high-risk security incident(s) for review.`, "success");
     }
-  }
-
-  function renderTrackedPeopleGrid() {
-    if (!trackedPersonsGrid) return;
-
-    let filtered = latestTrackedPeople;
-    if (trackFilterMode === "risk") {
-      filtered = latestTrackedPeople.filter(p => {
-        const b = p.latest_behaviour || {};
-        const risk = (b.risk_level || "").toLowerCase();
-        const cname = (b.class_name || "").toLowerCase();
-        return risk === "high" || cname.includes("fight") || cname.includes("fall");
-      });
-    }
-
-    if (filtered.length === 0) {
-      emptyResultsPlaceholder.style.display = "block";
-      emptyResultsPlaceholder.textContent = trackFilterMode === "risk"
-        ? "No tracks currently exhibiting High-Risk behaviour."
-        : "No individuals were detected or tracked in this video segment.";
-      trackedPersonsGrid.innerHTML = "";
-    } else {
-      emptyResultsPlaceholder.style.display = "none";
-      trackedPersonsGrid.innerHTML = "";
-
-      filtered.forEach(person => {
-        const card = createPersonTelemetryCard(person);
-        trackedPersonsGrid.appendChild(card);
-      });
-    }
-  }
-
-  // Filter Chip Event Listeners
-  if (filterTracksAll) {
-    filterTracksAll.addEventListener("click", () => {
-      trackFilterMode = "all";
-      filterTracksAll.classList.add("active");
-      if (filterTracksRisk) filterTracksRisk.classList.remove("active");
-      renderTrackedPeopleGrid();
-    });
-  }
-
-  if (filterTracksRisk) {
-    filterTracksRisk.addEventListener("click", () => {
-      trackFilterMode = "risk";
-      filterTracksRisk.classList.add("active");
-      if (filterTracksAll) filterTracksAll.classList.remove("active");
-      renderTrackedPeopleGrid();
-    });
-  }
-
-  // Live Scrubber Synchronization on Video Playback
-  function updateLiveScrubber(videoEl) {
-    if (!videoEl || !videoEl.duration) return;
-    const curTime = videoEl.currentTime;
-    const curFrame = Math.max(1, Math.floor(curTime * currentFPS) + 1);
-    if (liveScrubberFrame) {
-      liveScrubberFrame.textContent = `Frame ${curFrame} (${curTime.toFixed(1)}s)`;
-    }
-
-    // Determine how many persistent tracks were active during this frame
-    let activeNow = 0;
-    latestTrackedPeople.forEach(p => {
-      if (curFrame >= p.first_frame && curFrame <= p.last_frame) {
-        activeNow++;
-      }
-    });
-
-    if (liveFramePeopleCount) {
-      liveFramePeopleCount.textContent = `${activeNow} detected in frame`;
-    }
-    if (statInFrameCountPill) {
-      statInFrameCountPill.textContent = `${activeNow} in Frame`;
-      statInFrameCountPill.style.display = activeNow > 0 ? "inline-block" : "none";
-    }
-  }
-
-  videoPlayerAnnotated.addEventListener("timeupdate", () => updateLiveScrubber(videoPlayerAnnotated));
-  videoPlayerInput.addEventListener("timeupdate", () => updateLiveScrubber(videoPlayerInput));
-
-  function createPersonTelemetryCard(person) {
-    const card = document.createElement("div");
-    card.className = "person-card compact";
-
-    const isTemp = person.is_temporary_id;
-    const tidLabel = isTemp ? `Ephemeral Detection (${person.track_id})` : `Track ID #${person.track_id}`;
-    const badgeClass = isTemp ? "badge-temporary" : "badge-persistent";
-    const badgeText = isTemp ? "Untracked" : "Persistent Track";
-
-    // Body behaviour evaluation
-    const b = person.latest_behaviour;
-    let bClassTag = "tag-collecting";
-    let bLabelText = b.class_name || "Unavailable";
-    let bSubNote = "";
-    let isHighRisk = false;
-
-    if (b.status === "predicted") {
-      const risk = (b.risk_level || "").toLowerCase();
-      if (risk === "high" || (bLabelText.includes("Fight") && !bLabelText.includes("Non"))) {
-        bClassTag = "tag-fight";
-        isHighRisk = true;
-      } else if (risk === "high" || bLabelText.includes("Fall")) {
-        bClassTag = "tag-fight";
-        isHighRisk = true;
-      } else {
-        bClassTag = "tag-normal";
-      }
-    } else if (b.status === "collecting") {
-      const collected = b.collected || 0;
-      if (collected > 0) {
-        bLabelText = `Collecting ${collected}/30`;
-        bSubNote = `Gathering observation sequence (${collected}/30 frames)`;
-      } else {
-        bLabelText = "Pose Unavailable";
-        bSubNote = "Keypoints unresolvable in pose detector (occlusion / partial body)";
-      }
-    } else {
-      bLabelText = "Pose Unavailable";
-      bSubNote = "Pose keypoints unresolvable (e.g. occlusion, distant subject, non-frontal view)";
-    }
-
-    const bConfidenceText = b.status === "predicted" 
-      ? `${(b.confidence * 100).toFixed(1)}%` 
-      : `${b.confidence.toFixed(2)}`;
-
-    // Facial emotion evaluation
-    const e = person.latest_emotion;
-    const isAvailable = e.status === "available";
-    let eClassTag = isAvailable ? `tag-${(e.label || "").toLowerCase()}` : "tag-unavailable";
-    let eLabelText = isAvailable ? e.label : "Unavailable";
-    let eConfidenceText = isAvailable ? `${(e.confidence * 100).toFixed(1)}%` : "0.0%";
-
-    let eReasonText = "";
-    if (!isAvailable) {
-      if (e.reason === "no_face_detected") {
-        eReasonText = "No face detected in upper head zone (occluded or turned)";
-      } else if (e.reason === "face_ambiguous") {
-        eReasonText = "Ambiguous face match between overlapping individuals (rejected)";
-      } else {
-        eReasonText = "Face detection unassociated or uncertain";
-      }
-    }
-
-    const riskBadge = isHighRisk 
-      ? `<span class="badge-status-pill dismissed" style="background:rgba(244,63,94,0.2);color:#fda4af;font-size:0.68rem;padding:2px 6px;">Altercation Detected</span>`
-      : `<span class="badge-status-pill reviewed" style="font-size:0.68rem;padding:2px 6px;">Normal Activity</span>`;
-
-    card.innerHTML = `
-      <!-- Compact Summary Header -->
-      <div class="person-card-header">
-        <div class="person-id-badge">
-          <span>${escapeHtml(tidLabel)}</span>
-          <span class="badge-pill ${escapeHtml(badgeClass)}">${escapeHtml(badgeText)}</span>
-          ${riskBadge}
-        </div>
-        <div class="person-frames-meta">
-          Frame ${escapeHtml(person.first_frame)}–${escapeHtml(person.last_frame)} (${escapeHtml(person.first_timestamp_sec)}s–${escapeHtml(person.last_timestamp_sec)}s) · ${escapeHtml(person.total_frames_tracked)} frames
-        </div>
-      </div>
-
-      <!-- Compact Row: Behaviour & Emotion Quick Pills -->
-      <div class="person-card-compact-row">
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-          <span class="prediction-tag ${escapeHtml(bClassTag)}" style="font-size:0.78rem;">● Body: ${escapeHtml(bLabelText)} (${escapeHtml(bConfidenceText)})</span>
-          <span class="prediction-tag ${escapeHtml(eClassTag)}" style="font-size:0.78rem;">● Face: ${escapeHtml(eLabelText)} (${isAvailable ? escapeHtml(eConfidenceText) : '—'})</span>
-        </div>
-        <button class="btn-track-toggle" id="btn-toggle-${escapeHtml(person.track_id)}">
-          <span>▼ Full Telemetry</span>
-        </button>
-      </div>
-
-      <!-- Expandable Telemetry Details Accordion (Hidden by default) -->
-      <div class="person-card-details" id="details-${escapeHtml(person.track_id)}" style="display: none;">
-        <!-- Branch 1: Body Behaviour -->
-        <div class="branch-block">
-          <div class="branch-title">
-            <span>Body Behaviour Telemetry</span>
-            <span>${b.status === "predicted" ? "BiLSTM Model" : "Buffer Gathering"}</span>
-          </div>
-          <div class="branch-badge-row">
-            <span class="prediction-tag ${bClassTag}">● ${bLabelText}</span>
-            <span class="conf-tag">Conf: ${bConfidenceText}</span>
-          </div>
-          ${bSubNote ? `<div class="unavailable-reason">ℹ ${bSubNote}</div>` : ""}
-        </div>
-
-        <!-- Branch 2: Facial Emotion -->
-        <div class="branch-block">
-          <div class="branch-title">
-            <span>Facial Emotion Telemetry</span>
-            <span>${isAvailable ? "EfficientNetB0" : "Unassociated"}</span>
-          </div>
-          <div class="branch-badge-row">
-            <span class="prediction-tag ${eClassTag}">● ${eLabelText}</span>
-            <span class="conf-tag">${isAvailable ? `Conf: ${eConfidenceText}` : "—"}</span>
-          </div>
-          ${eReasonText ? `<div class="unavailable-reason">ℹ ${eReasonText}</div>` : ""}
-        </div>
-
-        <!-- Ethical & Verified Link Section -->
-        <div style="display:flex;justify-content:space-between;align-items:center;padding-top:6px;border-top:1px dashed var(--border-subtle);flex-wrap:wrap;gap:6px;">
-          <span style="font-size:0.7rem;color:var(--text-muted);">
-            ℹ Temporary YOLO11 tracking ID — not a verified student identity.
-          </span>
-          <button class="btn-link-person" id="btn-link-person-${person.track_id}">
-            🔗 Link to Registered Student/Staff
-          </button>
-        </div>
-      </div>
-    `;
-
-    // Accordion Toggle Event
-    const btnToggle = card.querySelector(`#btn-toggle-${person.track_id}`);
-    const detailsContainer = card.querySelector(`#details-${person.track_id}`);
-    btnToggle.addEventListener("click", () => {
-      const isExpanded = detailsContainer.style.display !== "none";
-      detailsContainer.style.display = isExpanded ? "none" : "flex";
-      btnToggle.innerHTML = isExpanded ? "<span>▼ Full Telemetry</span>" : "<span>▲ Collapse</span>";
-    });
-
-    // Person Linkage Button Event
-    const btnLink = card.querySelector(`#btn-link-person-${person.track_id}`);
-    if (btnLink) {
-      btnLink.addEventListener("click", () => openLinkPersonModal(person.track_id));
-    }
-
-    return card;
-  }
-
-  function renderDistributions(behDist, emoDist) {
-    const totalBeh = Object.values(behDist).reduce((a, b) => a + b, 0) || 1;
-    behaviourDistList.innerHTML = Object.entries(behDist).map(([cls, count]) => {
-      const pct = ((count / totalBeh) * 100).toFixed(1);
-      let color = "var(--accent-primary)";
-      if (cls === "Fight") color = "var(--accent-rose)";
-      else if (cls === "Fall") color = "var(--accent-orange)";
-      else if (cls === "NonFight") color = "var(--accent-emerald)";
-      else if (cls === "Collecting") color = "var(--accent-amber)";
-      else if (cls === "Unavailable") color = "var(--text-muted)";
-
-      return `
-        <div class="dist-item">
-          <div class="dist-item-top">
-            <span>${cls}</span>
-            <span>${count} (${pct}%)</span>
-          </div>
-          <div class="dist-bar-bg">
-            <div class="dist-bar-fill" style="width: ${pct}%; background: ${color};"></div>
-          </div>
-        </div>
-      `;
-    }).join("");
-
-    const totalEmo = Object.values(emoDist).reduce((a, b) => a + b, 0) || 1;
-    emotionDistList.innerHTML = Object.entries(emoDist).map(([cls, count]) => {
-      const pct = ((count / totalEmo) * 100).toFixed(1);
-      let color = "var(--accent-cyan)";
-      if (cls === "Unavailable") color = "var(--text-muted)";
-      else if (cls === "Happy") color = "var(--accent-emerald)";
-      else if (cls === "Angry") color = "var(--accent-rose)";
-
-      return `
-        <div class="dist-item">
-          <div class="dist-item-top">
-            <span>${cls}</span>
-            <span>${count} (${pct}%)</span>
-          </div>
-          <div class="dist-bar-bg">
-            <div class="dist-bar-fill" style="width: ${pct}%; background: ${color};"></div>
-          </div>
-        </div>
-      `;
-    }).join("");
   }
 
   // ==========================================================================
@@ -1179,17 +939,12 @@ document.addEventListener("DOMContentLoaded", () => {
       if (behVal) params.append("behaviour", behVal);
       params.append("limit", "100");
 
-      // Scope filtering: if scope is 'current', require an active video/live stream ID
-      // so saved historical incidents & evidence are not loaded automatically on load.
+      // Scope filtering: if scope is 'current', filter by active video if present
       const activeScopedVideoId = currentVideoId || window._activeCamVideoId || null;
       if (incidentScope === "current") {
-        if (!activeScopedVideoId) {
-          allLoadedIncidents = [];
-          filterAndRenderLocal();
-          updateScopeBadgeCounts();
-          return;
+        if (activeScopedVideoId) {
+          params.append("video_id", activeScopedVideoId);
         }
-        params.append("video_id", activeScopedVideoId);
       }
 
       const res = await fetch(`/api/incidents?${params.toString()}`);
@@ -1243,14 +998,6 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!res.ok) return;
       const data = await res.json();
       const stats = data.statistics || {};
-      if (statIncidentsCount) {
-        statIncidentsCount.textContent = stats.evidence_backed_pending ?? stats.total_incidents ?? 0;
-      }
-      if (statPendingCountPill) {
-        const pending = stats.evidence_backed_pending ?? stats.pending_review ?? 0;
-        statPendingCountPill.textContent = `${pending} Pending`;
-        statPendingCountPill.style.display = pending > 0 ? "inline-block" : "none";
-      }
       if (evidenceReviewBtnCount) {
         evidenceReviewBtnCount.textContent = stats.evidence_backed_pending ?? stats.evidence_backed_count ?? 0;
       }
@@ -2236,4 +1983,15 @@ document.addEventListener('DOMContentLoaded', () => {
     if (startBtn) startBtn.addEventListener('click', startCCTV);
     if (stopBtn) stopBtn.addEventListener('click', stopCCTV);
     restoreCCTVSession();
+
+    // Mentor Logout
+    const btnLogout = document.getElementById('btnLogout');
+    if (btnLogout) {
+        btnLogout.addEventListener('click', async () => {
+            try {
+                await fetch('/api/auth/logout', { method: 'POST' });
+            } catch (_) {}
+            window.location.href = '/login';
+        });
+    }
 });

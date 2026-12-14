@@ -29,6 +29,7 @@ storage/temp/
 storage/tmp/
 storage/verification_frames/
 storage/test_scratch_*/
+storage/mentors/
 
 # Environment secrets
 .env

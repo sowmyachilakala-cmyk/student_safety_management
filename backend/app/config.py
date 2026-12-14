@@ -41,6 +41,12 @@ if _raw_db_env:
 else:
     DB_PATH: Path = (STORAGE_DIR / "incidents.db").resolve()
 
+# Central database for mentor accounts and authentication only (users.db)
+USERS_DB_PATH: Path = (STORAGE_DIR / "users.db").resolve()
+
+# Isolated per-mentor storage directory
+MENTORS_DIR: Path = (STORAGE_DIR / "mentors").resolve()
+
 # Static & asset directories anchored to PROJECT_ROOT
 FRONTEND_DIR: Path = (PROJECT_ROOT / "frontend").resolve()
 ASSETS_DIR: Path = (PROJECT_ROOT / "tests" / "assets").resolve()
@@ -53,6 +59,7 @@ def ensure_storage_directories() -> None:
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
+    MENTORS_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def resolve_storage_asset(path_value: Union[str, Path]) -> Path:

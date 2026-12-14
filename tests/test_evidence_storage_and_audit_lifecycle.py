@@ -487,4 +487,3 @@ def test_frontend_open_cancel_submit_remove_without_refresh_and_history_tab():
     proc = subprocess.run(["node", "-e", node_script], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, f"Node DOM test failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     assert "AUDIT_LIFECYCLE_DOM_OK" in proc.stdout
-

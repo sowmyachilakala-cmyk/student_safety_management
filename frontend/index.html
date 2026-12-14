@@ -13,6 +13,28 @@
   
   <!-- Dashboard Styling -->
   <link rel="stylesheet" href="/static/css/dashboard.css">
+  <script>
+    // Immediate mentor session validation
+    fetch('/api/auth/me')
+      .then(function(res) {
+        if (res.status === 401) {
+          window.location.replace('/login');
+        } else {
+          return res.json();
+        }
+      })
+      .then(function(data) {
+        if (data && data.mentor) {
+          var elName = document.getElementById('displayMentorName');
+          var elSec = document.getElementById('displayMentorSection');
+          if (elName) elName.textContent = data.mentor.name || 'Mentor';
+          if (elSec) elSec.textContent = data.mentor.class_section || '';
+        }
+      })
+      .catch(function() {
+        window.location.replace('/login');
+      });
+  </script>
 </head>
 <body>
   <div class="app-container">
@@ -21,74 +43,40 @@
          Header & Navigation
          ====================================================================== -->
     <header class="header-glass">
-      <div class="brand-wrapper">
+      <div class="header-left">
         <div class="brand-icon">
           <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
           </svg>
         </div>
-        <div class="brand-title-group">
-          <h1>
-            Student Safety Monitoring System
-            <span class="brand-badge">Stage 9C</span>
-          </h1>
-          <p class="brand-subtitle">Unified Multi-Branch Video Pipeline & Real-Time Behaviour Telemetry</p>
-        </div>
       </div>
 
-      <div class="nav-group">
+      <div class="brand-title-group">
+        <h1>Student Safety Monitoring System</h1>
+        <p class="brand-subtitle">Unified Multi-Branch Video Pipeline & Real-Time Behaviour Telemetry</p>
+      </div>
+
+      <div class="nav-group" style="display: flex; align-items: center; gap: 12px; justify-content: flex-end;">
+        <div class="mentor-badge" id="mentorIdentityBadge" style="display: flex; align-items: center; gap: 8px; padding: 6px 14px; background: rgba(221, 237, 236, 0.18); border: 1px solid rgba(221, 237, 236, 0.32); border-radius: 9999px; color: #FFFFFF; font-size: 0.78rem;">
+          <span style="font-weight: 700;" id="displayMentorName">Mentor</span>
+          <span style="opacity: 0.6;">|</span>
+          <span style="font-weight: 600; color: #DDEDEC;" id="displayMentorSection">Class / Section</span>
+        </div>
+
         <div class="status-pill" id="systemHealthBadge">
           <span class="pulse-dot"></span> 5 Models Online
         </div>
+
+        <button id="btnLogout" class="btn-logout" title="Sign out of mentor workspace" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; background: rgba(238, 68, 68, 0.2); border: 1px solid rgba(238, 68, 68, 0.4); border-radius: 9999px; color: #FFFFFF; font-size: 0.78rem; font-weight: 600; cursor: pointer; transition: var(--transition);">
+          <svg style="width:14px; height:14px;" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
+          </svg>
+          Logout
+        </button>
       </div>
     </header>
 
-    <!-- ======================================================================
-         Hero Architecture Stats Bar
-         ====================================================================== -->
-    <section class="hero-stats-grid">
-      <div class="stat-card" style="--card-accent: var(--accent-primary);">
-        <div class="stat-label">Person Tracking</div>
-        <div class="stat-val-row">
-          <div class="stat-value" id="statPersistentTracks">—</div>
-          <span class="badge-status-pill" id="statInFrameCountPill" style="display:none; background: rgba(59, 130, 246, 0.2); color: #93c5fd; font-size: 0.72rem; padding: 2px 7px;">0 in Frame</span>
-        </div>
-        <div class="stat-subtext" id="statTrackingSubtitle">Active Persistent Tracks (YOLO11)</div>
-      </div>
 
-      <div class="stat-card" style="--card-accent: var(--accent-emerald);">
-        <div class="stat-label">Body Behaviour</div>
-        <div class="stat-val-row">
-          <div class="stat-value" id="statBehaviourPreds">—</div>
-        </div>
-        <div class="stat-subtext">BiLSTM Sequence Predictions</div>
-      </div>
-
-      <div class="stat-card" style="--card-accent: var(--accent-cyan);">
-        <div class="stat-label">Facial Emotions</div>
-        <div class="stat-val-row">
-          <div class="stat-value" id="statEmotionPreds">—</div>
-        </div>
-        <div class="stat-subtext">Associated Face Inferences</div>
-      </div>
-
-      <div class="stat-card" style="--card-accent: var(--accent-amber);">
-        <div class="stat-label">Inference Throughput</div>
-        <div class="stat-val-row">
-          <div class="stat-value" id="statProcessingSpeed">—</div>
-        </div>
-        <div class="stat-subtext">Frames Per Second</div>
-      </div>
-
-      <div class="stat-card" style="--card-accent: var(--accent-rose);">
-        <div class="stat-label">Security Incidents</div>
-        <div class="stat-val-row">
-          <div class="stat-value" id="statIncidentsCount">0</div>
-          <span class="badge-pending-count" id="statPendingCountPill">0 Pending</span>
-        </div>
-        <div class="stat-subtext">High-Risk Events (Stage 9C)</div>
-      </div>
-    </section>
 
     <!-- ======================================================================
          Main Work Area: Upload Panel (Left) & Dual Video Player (Right)
@@ -224,7 +212,7 @@
           </div>
 
           <!-- Camera Status -->
-          <div id="camStatusBar" style="display:none;font-size:0.78rem;color:var(--text-muted);margin-bottom:10px;padding:6px 10px;background:rgba(255,255,255,0.03);border-radius:6px;border:1px solid var(--border-subtle);">
+          <div id="camStatusBar" style="display:none;font-size:0.78rem;color:var(--text-muted);margin-bottom:10px;padding:6px 10px;background:#E8F3F2;border-radius:6px;border:1px solid rgba(38,117,138,0.2);color:#263746;">
             <span id="camStatusText">Initializing camera...</span>
           </div>
 
@@ -251,7 +239,7 @@
           </div>
 
           <!-- Live Telemetry Summary -->
-          <div id="camTelemetryBar" style="display:none;margin-top:10px;padding:8px 12px;background:rgba(255,255,255,0.03);border-radius:6px;border:1px solid var(--border-subtle);font-size:0.75rem;color:var(--text-secondary);">
+          <div id="camTelemetryBar" style="display:none;margin-top:10px;padding:8px 12px;background:#E8F3F2;border-radius:6px;border:1px solid rgba(38,117,138,0.2);color:#263746;font-size:0.75rem;color:var(--text-secondary);">
             <div style="display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between;">
               <span>Frame: <strong id="camFrameIdx">0</strong></span>
               <span>People: <strong id="camPeopleCount">0</strong></span>
@@ -286,7 +274,7 @@
             <button class="btn-primary" id="btnStopCCTV" disabled style="flex:1;min-width:140px;background:var(--accent-rose);opacity:0.6;">Stop CCTV</button>
           </div>
           <!-- CCTV Status -->
-          <div id="cctvStatusBar" style="display:none;font-size:0.78rem;color:var(--text-muted);margin-bottom:10px;padding:6px 10px;background:rgba(255,255,255,0.03);border-radius:6px;border:1px solid var(--border-subtle);">
+          <div id="cctvStatusBar" style="display:none;font-size:0.78rem;color:var(--text-muted);margin-bottom:10px;padding:6px 10px;background:#E8F3F2;border-radius:6px;border:1px solid rgba(38,117,138,0.2);color:#263746;">
             <span id="cctvStatusText">Initializing...</span>
           </div>
           <!-- CCTV Error Banner -->
@@ -360,76 +348,7 @@
       </section>
     </div>
 
-    <!-- ======================================================================
-         AI Analysis Results: Tracked People Telemetry
-         ====================================================================== -->
-    <section class="dashboard-card" style="margin-bottom: 28px;">
-      <div class="card-header">
-        <div class="card-title-group">
-          <div class="card-title-icon">
-            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/>
-            </svg>
-          </div>
-          <h2 class="card-title">Tracked Individuals Telemetry</h2>
-        </div>
-      </div>
 
-      <div class="card-body">
-        <!-- Live Scrubber & Telemetry Toolbar -->
-        <div class="tracking-toolbar" id="trackingToolbar" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; margin-bottom: 16px; padding: 10px 14px; background: rgba(15, 23, 42, 0.6); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); gap: 10px;">
-          <div style="display: flex; align-items: center; gap: 12px; font-size: 0.82rem; flex-wrap: wrap;">
-            <span style="color: var(--text-secondary);">Live Scrubber: <strong id="liveScrubberFrame" style="color: var(--accent-cyan);">Frame —</strong></span>
-            <span style="color: var(--border-subtle);">|</span>
-            <span style="color: var(--text-secondary);">Currently in Frame: <strong id="liveFramePeopleCount" style="color: #60a5fa;">0 detected</strong></span>
-            <span style="color: var(--border-subtle);">|</span>
-            <span style="color: var(--text-secondary);">Active Persistent Tracks: <strong id="metricActiveTracks" style="color: #34d399;">0</strong></span>
-            <span style="color: var(--border-subtle);">|</span>
-            <span style="color: var(--text-secondary);">Total Track Sessions: <strong id="totalTrackSessionsCount" style="color: var(--text-primary);">0</strong></span>
-          </div>
-          <div style="display: flex; gap: 8px;">
-            <button class="filter-chip active" id="filterTracksAll">All Tracks</button>
-            <button class="filter-chip" id="filterTracksRisk">High Risk Only</button>
-          </div>
-        </div>
-
-        <div id="emptyResultsPlaceholder" style="padding: 32px; text-align: center; color: var(--text-muted); font-size: 0.88rem;">
-          Run video analysis to inspect tracked students, body behaviour classes, and facial emotions.
-        </div>
-
-        <div class="tracked-persons-grid" id="trackedPersonsGrid">
-          <!-- Populated dynamically via JS with real backend results -->
-        </div>
-
-        <!-- Class Distributions Grid -->
-        <div class="stats-breakdown-grid" id="statsBreakdownGrid" style="display: none;">
-          <div class="breakdown-card">
-            <div class="breakdown-card-title">
-              <span>Body Behaviour Distribution</span>
-            </div>
-            <div class="distribution-list" id="behaviourDistList"></div>
-          </div>
-
-          <div class="breakdown-card">
-            <div class="breakdown-card-title">
-              <span>Facial Emotion Distribution</span>
-            </div>
-            <div class="distribution-list" id="emotionDistList"></div>
-          </div>
-
-          <div class="breakdown-card">
-            <div class="breakdown-card-title">
-              <span>Pipeline Architecture</span>
-            </div>
-            <div style="font-size:0.78rem;color:var(--text-secondary);line-height:1.6;">
-              <p>• <strong>Branch 1 (Body):</strong> YOLO11 Person Tracker → MediaPipe Pose Landmarker → 165 Features → BiLSTM Sequence Classifier.</p>
-              <p style="margin-top:6px;">• <strong>Branch 2 (Emotion):</strong> MediaPipe Face Detector → EfficientNetB0 (7 RAF-DB classes).</p>
-              <p style="margin-top:6px;">• <strong>Branch 3 (Spatial Match):</strong> Head-zone geometric association (top 40% person bbox) with 1-to-1 matching and ambiguity rejection.</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
 
     <!-- ======================================================================
          Stage 9C: Incident Management and Review System
@@ -443,7 +362,7 @@
             </svg>
           </div>
           <div>
-            <h2 class="card-title">Security Incident Management & Review Log <span class="brand-badge" style="background: rgba(244, 63, 94, 0.2); color: #fda4af;">Stage 9C</span></h2>
+            <h2 class="card-title">Security Incident Management & Review Log <span class="brand-badge" style="background: #FEE2E2; color: #B91C1C; border: 1px solid #FCA5A5;">Stage 9C</span></h2>
             <p style="font-size: 0.78rem; color: var(--text-muted); margin-top: 2px;">
               Automated high-risk body event detection log with per-track deduplication and human audit review.
             </p>
@@ -735,7 +654,7 @@
           <form id="linkPersonForm">
             <div class="form-group">
               <label class="form-label">Temporary Track Token:</label>
-              <input type="text" id="linkTrackTokenDisplay" class="modal-input" readonly style="background: rgba(0,0,0,0.3); font-weight:600;">
+              <input type="text" id="linkTrackTokenDisplay" class="modal-input" readonly style="background: #E8F3F2; color: #173B49; border: 1px solid rgba(38,117,138,0.25); font-weight:600;">
             </div>
             <div class="form-group">
               <label for="selectVerifiedPerson" class="form-label">Select Registered Person:</label>

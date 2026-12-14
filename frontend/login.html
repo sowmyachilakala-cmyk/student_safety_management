@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mentor Login - Student Safety Monitoring System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/dashboard.css">
+  <style>
+    .auth-page {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 32px 16px;
+    }
+
+    .auth-card {
+      width: 100%;
+      max-width: 440px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-xl);
+      box-shadow: 0 20px 45px -10px rgba(23, 59, 73, 0.16);
+      overflow: hidden;
+      animation: authSlideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    @keyframes authSlideUp {
+      from { transform: translateY(16px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+
+    .auth-header {
+      padding: 32px 32px 24px;
+      text-align: center;
+      background: linear-gradient(135deg, #173B49 0%, #26758A 100%);
+      color: #FFFFFF;
+      position: relative;
+    }
+
+    .auth-brand-icon {
+      width: 52px;
+      height: 52px;
+      border-radius: var(--radius-md);
+      background: linear-gradient(135deg, #19A6B5, #26758A);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #FFFFFF;
+      box-shadow: 0 4px 14px rgba(25, 166, 181, 0.4);
+      margin-bottom: 12px;
+    }
+
+    .auth-brand-icon svg {
+      width: 28px;
+      height: 28px;
+    }
+
+    .auth-title {
+      font-size: 1.25rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin-bottom: 4px;
+    }
+
+    .auth-subtitle {
+      font-size: 0.8rem;
+      color: #DDEDEC;
+      font-weight: 500;
+    }
+
+    .auth-body {
+      padding: 28px 32px 32px;
+    }
+
+    .form-group {
+      margin-bottom: 18px;
+    }
+
+    .form-label {
+      display: block;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #173B49;
+      margin-bottom: 6px;
+    }
+
+    .form-input {
+      width: 100%;
+      padding: 10px 14px;
+      background: #FFFFFF;
+      border: 1px solid rgba(38, 117, 138, 0.28);
+      border-radius: var(--radius-sm);
+      color: #263746;
+      font-size: 0.88rem;
+      outline: none;
+      transition: var(--transition);
+    }
+
+    .form-input:focus {
+      border-color: #19A6B5;
+      box-shadow: 0 0 0 3px rgba(25, 166, 181, 0.2);
+    }
+
+    .form-alert {
+      display: none;
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 0.8rem;
+      font-weight: 500;
+      margin-bottom: 18px;
+      line-height: 1.4;
+    }
+
+    .form-alert.error {
+      display: block;
+      background: #FEE2E2;
+      border: 1px solid #FCA5A5;
+      color: #B91C1C;
+    }
+
+    .form-alert.success {
+      display: block;
+      background: #D1FAE5;
+      border: 1px solid #6EE7B7;
+      color: #047857;
+    }
+
+    .btn-auth-submit {
+      width: 100%;
+      padding: 12px;
+      border-radius: var(--radius-md);
+      background: linear-gradient(135deg, #26758A 0%, #19A6B5 100%);
+      color: #FFFFFF;
+      font-size: 0.92rem;
+      font-weight: 700;
+      border: none;
+      cursor: pointer;
+      transition: var(--transition);
+      box-shadow: 0 4px 14px rgba(38, 117, 138, 0.35);
+      margin-top: 6px;
+    }
+
+    .btn-auth-submit:hover:not(:disabled) {
+      background: linear-gradient(135deg, #1e5e6e 0%, #168d9a 100%);
+      box-shadow: 0 6px 18px rgba(38, 117, 138, 0.45);
+      transform: translateY(-1px);
+    }
+
+    .btn-auth-submit:disabled {
+      opacity: 0.65;
+      cursor: not-allowed;
+    }
+
+    .auth-footer {
+      margin-top: 22px;
+      text-align: center;
+      font-size: 0.82rem;
+      color: #475d6f;
+    }
+
+    .auth-link {
+      color: #19A6B5;
+      font-weight: 700;
+      text-decoration: none;
+      transition: var(--transition);
+    }
+
+    .auth-link:hover {
+      color: #26758A;
+      text-decoration: underline;
+    }
+
+    .isolation-notice {
+      margin-top: 18px;
+      padding: 10px 12px;
+      background: #E8F3F2;
+      border: 1px solid rgba(38, 117, 138, 0.18);
+      border-radius: var(--radius-sm);
+      font-size: 0.75rem;
+      color: #263746;
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .isolation-notice svg {
+      width: 16px;
+      height: 16px;
+      color: #26758A;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+  </style>
+</head>
+<body class="auth-page">
+  <div class="auth-card">
+    <div class="auth-header">
+      <div class="auth-brand-icon">
+        <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+        </svg>
+      </div>
+      <h1 class="auth-title">Mentor Portal</h1>
+      <p class="auth-subtitle">Student Safety Monitoring System & Telemetry</p>
+    </div>
+
+    <div class="auth-body">
+      <div id="authAlert" class="form-alert"></div>
+
+      <form id="loginForm" autocomplete="on">
+        <div class="form-group">
+          <label class="form-label" for="loginEmail">Mentor Email Address</label>
+          <input
+            type="email"
+            id="loginEmail"
+            class="form-input"
+            placeholder="mentor@school.edu"
+            required
+            autocomplete="email"
+          >
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="loginPassword">Password</label>
+          <input
+            type="password"
+            id="loginPassword"
+            class="form-input"
+            placeholder="••••••••"
+            required
+            autocomplete="current-password"
+          >
+        </div>
+
+        <button type="submit" class="btn-auth-submit" id="btnLoginSubmit">
+          Sign In to Workspace
+        </button>
+      </form>
+
+      <div class="isolation-notice">
+        <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+        </svg>
+        <span>Each mentor accesses an independent, isolated database and classroom evidence repository.</span>
+      </div>
+
+      <div class="auth-footer">
+        New class mentor?
+        <a href="/register" class="auth-link">Register your section here</a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const form = document.getElementById('loginForm');
+    const alertBox = document.getElementById('authAlert');
+    const submitBtn = document.getElementById('btnLoginSubmit');
+
+    function showAlert(msg, isError = true) {
+      alertBox.textContent = msg;
+      alertBox.className = 'form-alert ' + (isError ? 'error' : 'success');
+    }
+
+    function clearAlert() {
+      alertBox.textContent = '';
+      alertBox.className = 'form-alert';
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearAlert();
+
+      const email = document.getElementById('loginEmail').value.trim();
+      const password = document.getElementById('loginPassword').value;
+
+      if (!email || !password) {
+        showAlert('Please enter both email and password.');
+        return;
+      }
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Verifying credentials...';
+
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password })
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          showAlert(data.detail || 'Authentication failed. Please verify your email and password.');
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Sign In to Workspace';
+          return;
+        }
+
+        showAlert('Login successful! Redirecting to dashboard...', false);
+        setTimeout(() => {
+          window.location.href = '/';
+        }, 300);
+      } catch (err) {
+        showAlert('Network or connection error. Please try again.');
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Sign In to Workspace';
+      }
+    });
+  </script>
+</body>
+</html>

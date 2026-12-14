@@ -40,6 +40,7 @@ def _run_python(install_root: Path, code: str) -> Dict[str, Any]:
     env = os.environ.copy()
     env.pop("SSMS_STORAGE_DIR", None)
     env.pop("SSMS_DB_PATH", None)
+    env["SSMS_ANONYMOUS_ACCESS"] = "1"
     env["PYTHONPATH"] = str(install_root)
     proc = subprocess.run(
         [sys.executable, "-c", textwrap.dedent(code)],

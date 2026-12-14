@@ -59,7 +59,7 @@ def setup_isolated_env():
     TEST_DIR.mkdir(parents=True, exist_ok=True)
     TEST_EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
 
-    db = IncidentDatabase(TEST_DB_PATH)
+    db = IncidentDatabase(TEST_DB_PATH, evidence_dir=TEST_EVIDENCE_DIR)
     detector = IncidentDetector(
         db=db,
         min_persistence_frames=2,
@@ -258,7 +258,7 @@ def test_5_historical_incidents_preserved_and_scoped():
     assert total_all >= 18, f"Expected at least 18 historical incidents preserved, found {total_all}"
 
     # Verify session-scoped querying
-    res_scoped = client.get("/api/incidents?video_id=a94dc34536e4")
+    res_scoped = client.get("/api/incidents?video_id=a94dc34536e4&status=all")
     assert res_scoped.status_code == 200
     scoped_data = res_scoped.json()
     assert scoped_data["total_count"] >= 1
@@ -266,7 +266,7 @@ def test_5_historical_incidents_preserved_and_scoped():
         assert inc["video_id"] == "a94dc34536e4", "Scoped query must not return unrelated historical video incidents"
 
     # Verify archive endpoint querying
-    res_all = client.get("/api/incidents")
+    res_all = client.get("/api/incidents?status=all")
     assert res_all.status_code == 200
     assert res_all.json()["total_count"] >= 18
     print(f"  --> [PASS] All {total_all} historical incidents safely preserved; video/session scoping filters correctly.")

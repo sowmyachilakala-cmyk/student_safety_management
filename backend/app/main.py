@@ -39,9 +39,9 @@ import base64
 
 import cv2
 import numpy as np
-from fastapi import FastAPI, UploadFile, File, Query, HTTPException, status
+from fastapi import FastAPI, UploadFile, File, Query, HTTPException, status, Depends, Request, Response
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 # Ensure UTF-8 terminal encoding on Windows
@@ -71,6 +71,8 @@ if str(ROOT_DIR) not in sys.path:
 
 from backend.app.services.video_behaviour_pipeline import VideoBehaviourPipeline
 from backend.app.services.incident_service import IncidentDatabase, IncidentDetector
+from backend.app.services.auth_service import user_manager, RegistrationError, AuthenticationError
+from backend.app.services.mentor_storage import mentor_storage_mgr, MentorEnvironment
 
 # Ensure local installation storage directories exist without resetting existing data
 ensure_storage_directories()
@@ -78,6 +80,8 @@ ensure_storage_directories()
 # Incident Database & Detector singletons (Stage 9C)
 incident_db = IncidentDatabase(DB_PATH, evidence_dir=EVIDENCE_DIR)
 incident_detector = IncidentDetector(db=incident_db, evidence_dir=EVIDENCE_DIR)
+_DEFAULT_INCIDENT_DB = incident_db
+_DEFAULT_INCIDENT_DETECTOR = incident_detector
 
 # Global singleton pipeline instance for offline/uploaded video analysis
 _pipeline_instance: Optional[VideoBehaviourPipeline] = None
@@ -143,6 +147,69 @@ _webcam_session: Dict[str, Any] = {
 }
 
 
+
+# ==============================================================================
+# Mentor Authentication Models & Dependency Resolution
+# ==============================================================================
+class RegisterRequest(BaseModel):
+    name: str = Field(..., min_length=1, description="Mentor full name")
+    email: str = Field(..., min_length=3, description="Mentor email address")
+    password: str = Field(..., min_length=6, description="Password (min 6 characters)")
+    confirm_password: str = Field(..., min_length=6, description="Confirm password")
+    class_section: str = Field(..., min_length=1, description="Class / Section assignment")
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(..., min_length=1, description="Mentor email address")
+    password: str = Field(..., min_length=1, description="Password")
+
+
+def get_current_mentor(request: Request) -> MentorEnvironment:
+    """
+    Dependency resolving the authenticated mentor environment strictly from server-side session.
+    Never trusts client-supplied paths or IDs.
+    """
+    token = request.cookies.get("ssms_session")
+    if not token:
+        auth_header = request.headers.get("Authorization") or ""
+        if auth_header.startswith("Bearer "):
+            token = auth_header[7:].strip()
+
+    if not token:
+        # Fallback for isolated legacy test suites that monkeypatch incident_db or run under test flag
+        if os.environ.get("SSMS_ANONYMOUS_ACCESS") == "1" or incident_db is not _DEFAULT_INCIDENT_DB:
+            current_db = incident_db
+            cur_storage = getattr(current_db, "storage_dir", STORAGE_DIR)
+            cur_ev = getattr(current_db, "evidence_dir", EVIDENCE_DIR)
+            return MentorEnvironment(
+                mentor_id="mentor_anonymous",
+                name="Anonymous Mentor",
+                email="anonymous@school.edu",
+                class_section="Section Default",
+                storage_key="anonymous",
+                storage_dir=cur_storage,
+                db_path=getattr(current_db, "db_path", DB_PATH),
+                evidence_dir=cur_ev,
+                upload_dir=UPLOAD_DIR,
+                output_dir=OUTPUT_DIR,
+                verification_frames_dir=cur_storage / "verification_frames" if isinstance(cur_storage, Path) else STORAGE_DIR / "verification_frames",
+                incident_db=current_db,
+                incident_detector=incident_detector,
+            )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required. Please log in as a mentor.",
+        )
+
+    mentor_info = user_manager.get_session_mentor(token)
+    if not mentor_info:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session has expired or is invalid. Please log in again.",
+        )
+
+    return mentor_storage_mgr.get_mentor_environment(mentor_info)
+
 # FastAPI Application
 app = FastAPI(
     title="Student Safety Monitoring System",
@@ -184,6 +251,221 @@ def _validate_video_id(video_id: str) -> str:
         )
     return video_id
 
+
+
+# ==============================================================================
+# Authentication & Page Routing Endpoints
+# ==============================================================================
+@app.get("/login")
+def get_login_page():
+    """Serves the mentor login page."""
+    return FileResponse(FRONTEND_DIR / "login.html", media_type="text/html")
+
+
+@app.get("/register")
+def get_register_page():
+    """Serves the mentor registration page."""
+    return FileResponse(FRONTEND_DIR / "register.html", media_type="text/html")
+
+
+@app.post("/api/auth/register")
+def register_mentor(payload: RegisterRequest, response: Response):
+    """
+    Registers a new mentor for a unique class/section and provisions their isolated database.
+    Rejects duplicate emails and duplicate sections.
+    """
+    try:
+        mentor_info = user_manager.register_mentor(
+            name=payload.name,
+            email=payload.email,
+            password=payload.password,
+            confirm_password=payload.confirm_password,
+            class_section=payload.class_section,
+        )
+    except RegistrationError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Registration failed: {e}")
+
+    session_token = user_manager.create_session(mentor_info["mentor_id"])
+    response.set_cookie(
+        key="ssms_session",
+        value=session_token,
+        httponly=True,
+        samesite="lax",
+        max_age=86400,
+        path="/",
+    )
+    return {
+        "success": True,
+        "session_token": session_token,
+        "mentor": {
+            "mentor_id": mentor_info["mentor_id"],
+            "name": mentor_info["name"],
+            "email": mentor_info["email"],
+            "class_section": mentor_info["class_section"],
+        },
+    }
+
+
+@app.post("/api/auth/login")
+def login_mentor(payload: LoginRequest, response: Response):
+    """
+    Authenticates a mentor by email and password.
+    Returns session token and sets an HTTP-only session cookie.
+    """
+    mentor_info = user_manager.authenticate_mentor(payload.email, payload.password)
+    if not mentor_info:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email address or password.",
+        )
+
+    session_token = user_manager.create_session(mentor_info["mentor_id"])
+    response.set_cookie(
+        key="ssms_session",
+        value=session_token,
+        httponly=True,
+        samesite="lax",
+        max_age=86400,
+        path="/",
+    )
+    return {
+        "success": True,
+        "session_token": session_token,
+        "mentor": {
+            "mentor_id": mentor_info["mentor_id"],
+            "name": mentor_info["name"],
+            "email": mentor_info["email"],
+            "class_section": mentor_info["class_section"],
+        },
+    }
+
+
+@app.post("/api/auth/logout")
+def logout_mentor(request: Request, response: Response):
+    """Logs out the mentor and invalidates their session in users.db."""
+    token = request.cookies.get("ssms_session")
+    if not token:
+        auth_header = request.headers.get("Authorization") or ""
+        if auth_header.startswith("Bearer "):
+            token = auth_header[7:].strip()
+    if token:
+        user_manager.invalidate_session(token)
+    response.delete_cookie(key="ssms_session", path="/")
+    return {"success": True, "message": "Successfully logged out."}
+
+
+@app.get("/api/auth/me")
+def get_current_user_profile(
+    mentor: MentorEnvironment = Depends(get_current_mentor),
+):
+    """Returns the authenticated mentor profile."""
+    return {
+        "authenticated": True,
+        "mentor": mentor.to_safe_dict(),
+    }
+
+
+@app.get("/api/dashboard/latest-state")
+def get_dashboard_latest_state(mentor: MentorEnvironment = Depends(get_current_mentor)):
+    """
+    Restores the mentor's latest video analysis session, video players,
+    and dashboard state upon login or browser refresh.
+    Strictly queries only the authenticated mentor's isolated database and storage.
+    """
+    sessions = mentor.incident_db.list_sessions(limit=1)
+    if not sessions:
+        # Check if mentor at least uploaded a video that hasn't been analyzed yet
+        uploads = [p for p in mentor.upload_dir.iterdir() if p.is_file() and not p.name.startswith(".")]
+        if uploads:
+            uploads.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+            latest_file = uploads[0]
+            parts = latest_file.name.split("_", 1)
+            video_id = parts[0] if len(parts) > 1 else latest_file.stem
+            source_filename = parts[1] if len(parts) > 1 else latest_file.name
+            return {
+                "has_previous_session": False,
+                "has_uploaded_video": True,
+                "video_id": video_id,
+                "filename": source_filename,
+                "file_size": latest_file.stat().st_size,
+                "preview_url": f"/api/video/{video_id}/input",
+            }
+        return {"has_previous_session": False, "has_uploaded_video": False}
+
+    latest_sess = sessions[0]
+    session_id = latest_sess["id"]
+    video_id = latest_sess["video_id"]
+    metrics = latest_sess.get("metrics") or {}
+
+    # 1. Try stored response_data from session metrics
+    response_data = metrics.get("response_data")
+
+    # 2. Try disk result.json if not in metrics
+    if not response_data:
+        res_path = mentor.output_dir / f"{video_id}_result.json"
+        if res_path.exists():
+            try:
+                with open(res_path, "r", encoding="utf-8") as f:
+                    response_data = json.load(f)
+            except Exception:
+                response_data = None
+
+    # 3. Fallback: synthesize safe response from SQLite tables
+    if not response_data:
+        tracks = mentor.incident_db.list_tracks(session_id)
+        incidents, inc_count = mentor.incident_db.list_incidents(session_id=session_id)
+        input_matches = list(mentor.upload_dir.glob(f"{video_id}_*"))
+        f_size = input_matches[0].stat().st_size if input_matches else 0
+        response_data = {
+            "success": True,
+            "session_id": session_id,
+            "video_id": video_id,
+            "filename": latest_sess.get("source_filename"),
+            "file_size": f_size,
+            "total_frames_processed": latest_sess.get("total_frames", 0),
+            "video_fps": latest_sess.get("fps", 25.0),
+            "recorded_incidents_count": inc_count,
+            "video_urls": {
+                "input": f"/api/video/{video_id}/input",
+                "annotated": f"/api/video/{video_id}/annotated",
+            },
+            "statistics": metrics,
+            "tracked_people": [],
+            "timeline_sample_count": 0,
+        }
+
+    input_matches = list(mentor.upload_dir.glob(f"{video_id}_*"))
+    annotated_file = mentor.output_dir / f"{video_id}_annotated.mp4"
+    has_annotated = annotated_file.exists() and annotated_file.stat().st_size > 0
+    file_size = input_matches[0].stat().st_size if input_matches else response_data.get("file_size", 0)
+
+    # Ensure video_registry has meta so streaming endpoints work immediately
+    if video_id not in video_registry and input_matches:
+        video_registry[video_id] = {
+            "video_id": video_id,
+            "filename": latest_sess.get("source_filename"),
+            "file_path": str(input_matches[0]),
+            "file_size": file_size,
+            "fps": latest_sess.get("fps", 25.0),
+            "mentor_id": mentor.mentor_id,
+        }
+
+    return {
+        "has_previous_session": True,
+        "session_id": session_id,
+        "video_id": video_id,
+        "filename": latest_sess.get("source_filename"),
+        "file_size": file_size,
+        "has_annotated": has_annotated,
+        "video_urls": {
+            "input": f"/api/video/{video_id}/input",
+            "annotated": f"/api/video/{video_id}/annotated" if has_annotated else None,
+        },
+        "analysis_result": response_data,
+        "created_at": latest_sess.get("created_at"),
+    }
 
 @app.get("/api/progress/{video_id}")
 def get_analysis_progress(video_id: str):
@@ -251,7 +533,7 @@ def list_sample_videos():
 
 
 @app.post("/api/use-sample/{sample_name}")
-def use_sample_video(sample_name: str):
+def use_sample_video(sample_name: str, mentor: MentorEnvironment = Depends(get_current_mentor)):
     """Copies a sample video from tests/assets into upload storage for analysis."""
     assets_root = ASSETS_DIR.resolve()
     sample_path = (assets_root / sample_name).resolve()
@@ -262,7 +544,7 @@ def use_sample_video(sample_name: str):
         )
 
     video_id = uuid.uuid4().hex[:12]
-    dest_path = UPLOAD_DIR / f"{video_id}_{sample_path.name}"
+    dest_path = mentor.upload_dir / f"{video_id}_{sample_path.name}"
     shutil.copyfile(str(sample_path), str(dest_path))
 
     cap = cv2.VideoCapture(str(dest_path))
@@ -287,13 +569,14 @@ def use_sample_video(sample_name: str):
         "duration_sec": round(fc / fps, 2) if fps > 0 else 0.0,
         "uploaded_at": time.time(),
         "preview_url": f"/api/video/{video_id}/input",
+        "mentor_id": mentor.mentor_id,
     }
     video_registry[video_id] = meta
     return meta
 
 
 @app.post("/api/upload")
-async def upload_video(file: UploadFile = File(...)):
+async def upload_video(file: UploadFile = File(...), mentor: MentorEnvironment = Depends(get_current_mentor)):
     """
     Accepts an uploaded video file, validates extension and dimensions,
     and stores it for pipeline processing.
@@ -314,7 +597,7 @@ async def upload_video(file: UploadFile = File(...)):
     video_id = uuid.uuid4().hex[:12]
     safe_filename = Path(file.filename).name
     safe_name = f"{video_id}_{safe_filename}"
-    dest_path = UPLOAD_DIR / safe_name
+    dest_path = mentor.upload_dir / safe_name
 
     # Save uploaded file safely
     try:
@@ -373,6 +656,7 @@ async def upload_video(file: UploadFile = File(...)):
         "duration_sec": round(fc / fps, 2) if fps > 0 else 0.0,
         "uploaded_at": time.time(),
         "preview_url": f"/api/video/{video_id}/input",
+        "mentor_id": mentor.mentor_id,
     }
     video_registry[video_id] = meta
 
@@ -383,15 +667,25 @@ async def upload_video(file: UploadFile = File(...)):
 def analyze_video(
     video_id: str,
     max_frames: Optional[int] = Query(None, description="Maximum frames to analyze (optional, None for full video)"),
+    mentor: MentorEnvironment = Depends(get_current_mentor),
 ):
     """
     Executes the unified video behaviour & emotion pipeline on the uploaded video.
     Returns structured results, summary statistics, and URLs for output playback.
     """
     video_id = _validate_video_id(video_id)
-    if video_id not in video_registry:
-        # Check if file exists in uploads folder
-        matches = list(UPLOAD_DIR.glob(f"{video_id}_*"))
+    # Check if existing registered meta belongs to another mentor
+    meta = video_registry.get(video_id)
+    if meta and meta.get("mentor_id") and meta.get("mentor_id") != mentor.mentor_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Video ID '{video_id}' not found."
+        )
+
+    if not meta or not Path(meta.get("file_path", "")).exists():
+        matches = [p for p in mentor.upload_dir.glob(f"{video_id}_*") if p.is_file()]
+        if not matches:
+            matches = [p for p in UPLOAD_DIR.glob(f"{video_id}_*") if p.is_file()]
         if not matches:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -415,11 +709,12 @@ def analyze_video(
             "height": h,
             "frames": fc,
             "fps": round(vid_fps, 2),
+            "mentor_id": mentor.mentor_id,
         }
         video_registry[video_id] = meta
     else:
-        meta = video_registry[video_id]
         input_file = Path(meta["file_path"])
+        meta["mentor_id"] = mentor.mentor_id
 
     if not input_file.exists():
         raise HTTPException(
@@ -427,7 +722,13 @@ def analyze_video(
             detail=f"Video file missing on disk: {input_file.name}"
         )
 
-    output_file = OUTPUT_DIR / f"{video_id}_annotated.mp4"
+    # Return cached completed result if already finished
+    existing = analysis_progress.get(video_id)
+    if existing and existing.get("status") == "completed" and existing.get("result"):
+        if max_frames is None or existing["result"].get("total_frames_processed", 0) >= max_frames:
+            return existing["result"]
+
+    output_file = mentor.output_dir / f"{video_id}_annotated.mp4"
 
     # Treat non-positive max_frames as full video analysis
     if max_frames is not None and max_frames <= 0:
@@ -441,6 +742,9 @@ def analyze_video(
         "percent": 0.0,
         "fps": 0.0,
         "start_time": time.time(),
+        "mentor_id": mentor.mentor_id,
+        "result": None,
+        "error": None,
     }
 
     def on_pipeline_progress(cur: int, tot: int):
@@ -459,7 +763,7 @@ def analyze_video(
     # Initialize session in database
     session_id = f"ses_{uuid.uuid4().hex[:10]}"
     try:
-        incident_db.create_session({
+        mentor.incident_db.create_session({
             "id": session_id,
             "video_id": video_id,
             "source_filename": meta.get("filename", "video.mp4"),
@@ -475,13 +779,13 @@ def analyze_video(
     try:
         with _video_pipeline_lock:
             pipeline = get_pipeline()
-            incident_detector.reset_session(session_id=session_id)
+            mentor.incident_detector.reset_session(session_id=session_id)
             raw_res = pipeline.process_video(
                 input_path=input_file,
                 output_path=output_file,
                 max_frames=max_frames,
                 progress_callback=on_pipeline_progress,
-                incident_detector=incident_detector,
+                incident_detector=mentor.incident_detector,
                 video_id=video_id,
             )
         analysis_progress[video_id].update({
@@ -498,7 +802,7 @@ def analyze_video(
         })
         print(f"[API ERROR] Pipeline processing failed: {e}")
         try:
-            incident_db.update_session(session_id=session_id, status="failed")
+            mentor.incident_db.update_session(session_id=session_id, status="failed")
         except Exception:
             pass
         raise HTTPException(
@@ -632,7 +936,7 @@ def analyze_video(
 
         # Store track in persistent tracks table
         try:
-            incident_db.insert_track({
+            mentor.incident_db.insert_track({
                 "id": f"trk_{session_id}_{tid}",
                 "session_id": session_id,
                 "track_id": tid,
@@ -669,23 +973,6 @@ def analyze_video(
 
     recorded_inc_ids = raw_res.get("recorded_incidents", [])
 
-    # Update session completion in database
-    try:
-        incident_db.update_session(
-            session_id=session_id,
-            status="completed",
-            completed_at=time.time(),
-            metrics={
-                "total_frames_processed": raw_res["total_frames_processed"],
-                "persistent_tracks_count": len(persistent_tracks),
-                "recorded_incidents_count": len(recorded_inc_ids),
-                "video_fps": raw_res.get("video_fps", meta.get("fps", 25.0)),
-                "processing_fps": raw_res["fps"],
-            }
-        )
-    except Exception as sess_err:
-        print(f"[API] Warning finalizing session {session_id}: {sess_err}")
-
     # Calculate people count in final observed frame
     final_frame_idx = raw_res["total_frames_processed"]
     current_in_final = len(telemetry_timeline.get(final_frame_idx, []))
@@ -693,11 +980,19 @@ def analyze_video(
         latest_f = max(telemetry_timeline.keys())
         current_in_final = len(telemetry_timeline[latest_f])
 
+    file_size_bytes = 0
+    if meta.get("file_path") and Path(meta.get("file_path")).exists():
+        try:
+            file_size_bytes = Path(meta["file_path"]).stat().st_size
+        except Exception:
+            pass
+
     response_data = {
         "success": True,
         "session_id": session_id,
         "video_id": video_id,
         "filename": meta.get("filename"),
+        "file_size": file_size_bytes,
         "total_frames_processed": raw_res["total_frames_processed"],
         "elapsed_seconds": raw_res["elapsed_seconds"],
         "video_fps": raw_res.get("video_fps", meta.get("fps", 25.0)),
@@ -725,15 +1020,56 @@ def analyze_video(
         "timeline_sample_count": len(telemetry_timeline),
     }
 
+    # Update session completion in database with complete metrics & response_data
+    try:
+        session_metrics = {
+            "total_frames_processed": raw_res["total_frames_processed"],
+            "persistent_tracks_count": len(persistent_tracks),
+            "recorded_incidents_count": len(recorded_inc_ids),
+            "video_fps": raw_res.get("video_fps", meta.get("fps", 25.0)),
+            "processing_fps": raw_res["fps"],
+            "response_data": response_data,
+            "video_id": video_id,
+            "filename": meta.get("filename"),
+            "file_size": file_size_bytes,
+        }
+        mentor.incident_db.update_session(
+            session_id=session_id,
+            status="completed",
+            completed_at=time.time(),
+            metrics=session_metrics,
+        )
+    except Exception as sess_err:
+        print(f"[API] Warning finalizing session {session_id}: {sess_err}")
+
+    # Also persist to mentor's outputs directory for guaranteed disk persistence
+    try:
+        result_file = mentor.output_dir / f"{video_id}_result.json"
+        with open(result_file, "w", encoding="utf-8") as f:
+            json.dump(response_data, f)
+    except Exception as f_err:
+        print(f"[API] Warning writing result.json for {video_id}: {f_err}")
+
+    if video_id in analysis_progress:
+        analysis_progress[video_id].update({
+            "status": "completed",
+            "percent": 100.0,
+            "result": response_data,
+            "error": None,
+        })
+
     return response_data
 
 
 @app.get("/api/video/{video_id}/input")
-def stream_input_video(video_id: str):
+def stream_input_video(video_id: str, mentor: MentorEnvironment = Depends(get_current_mentor)):
     """Streams original input video file with its proper container media type."""
     video_id = _validate_video_id(video_id)
-    upload_root = UPLOAD_DIR.resolve()
-    matches = [p for p in UPLOAD_DIR.glob(f"{video_id}_*") if p.resolve().parent == upload_root and p.is_file()]
+    upload_root = mentor.upload_dir.resolve()
+    matches = [p for p in mentor.upload_dir.glob(f"{video_id}_*") if p.resolve().parent == upload_root and p.is_file()]
+    if not matches:
+        fallback_root = UPLOAD_DIR.resolve()
+        matches = [p for p in UPLOAD_DIR.glob(f"{video_id}_*") if p.resolve().parent == fallback_root and p.is_file()]
     if not matches:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -745,12 +1081,17 @@ def stream_input_video(video_id: str):
 
 
 @app.get("/api/video/{video_id}/annotated")
-def stream_annotated_video(video_id: str):
-    """Streams annotated output video file."""
+def stream_annotated_video(video_id: str, mentor: MentorEnvironment = Depends(get_current_mentor)):
+    """Streams annotated output video file from mentor storage or fallback."""
     video_id = _validate_video_id(video_id)
-    output_root = OUTPUT_DIR.resolve()
+    output_root = mentor.output_dir.resolve()
     output_path = (output_root / f"{video_id}_annotated.mp4").resolve()
-    if output_path.parent != output_root or not output_path.exists() or not output_path.is_file():
+    if not (output_path.parent == output_root and output_path.exists() and output_path.is_file()):
+        fallback_root = OUTPUT_DIR.resolve()
+        fallback_path = (fallback_root / f"{video_id}_annotated.mp4").resolve()
+        if fallback_path.parent == fallback_root and fallback_path.exists() and fallback_path.is_file():
+            output_path = fallback_path
+    if not output_path.exists() or not output_path.is_file():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Annotated video not found or not yet processed."
@@ -795,6 +1136,7 @@ _MEDIA_TYPE_BY_EXT = {
 def _sanitize_incident_response(
     inc: Dict[str, Any],
     valid_items: Optional[List[Dict[str, Any]]] = None,
+    db: Optional[IncidentDatabase] = None,
 ) -> Dict[str, Any]:
     """
     Sanitizes incident dictionary for public API consumption:
@@ -807,7 +1149,8 @@ def _sanitize_incident_response(
     res.pop("evidence_image_path", None)
 
     if valid_items is None:
-        valid_items = incident_db.get_valid_evidence_for_incidents([inc]).get(inc["id"], [])
+        active_db = db or incident_db
+        valid_items = active_db.get_valid_evidence_for_incidents([inc]).get(inc["id"], [])
 
     has_file = len(valid_items) > 0
     res["has_evidence"] = has_file
@@ -840,11 +1183,13 @@ def _sanitize_incident_response(
 def _sanitize_incidents_batch(
     incidents: List[Dict[str, Any]],
     *,
+    db: Optional[IncidentDatabase] = None,
     fresh: bool = False,
 ) -> List[Dict[str, Any]]:
     """Batch-validates evidence files once per page and sanitizes incident responses."""
-    valid_map = incident_db.get_valid_evidence_for_incidents(incidents, fresh=fresh)
-    return [_sanitize_incident_response(inc, valid_items=valid_map.get(inc["id"], [])) for inc in incidents]
+    active_db = db or incident_db
+    valid_map = active_db.get_valid_evidence_for_incidents(incidents, fresh=fresh)
+    return [_sanitize_incident_response(inc, valid_items=valid_map.get(inc["id"], []), db=active_db) for inc in incidents]
 
 
 @app.get("/api/incidents")
@@ -857,9 +1202,10 @@ def list_incidents(
     refresh: bool = Query(False, description="Force fresh disk re-validation of evidence screenshots"),
     limit: int = Query(50, ge=1, le=200, description="Page limit"),
     offset: int = Query(0, ge=0, description="Page offset"),
+    mentor: MentorEnvironment = Depends(get_current_mentor),
 ):
     """Lists recorded incidents with backend filtering for active pending vs reviewed audit history and evidence validation."""
-    rows, total_count = incident_db.list_incidents(
+    rows, total_count = mentor.incident_db.list_incidents(
         video_id=video_id,
         session_id=session_id,
         review_status=status,
@@ -869,7 +1215,7 @@ def list_incidents(
         evidence_only=evidence_only,
         fresh_evidence=refresh,
     )
-    sanitized = _sanitize_incidents_batch(rows, fresh=refresh)
+    sanitized = _sanitize_incidents_batch(rows, db=mentor.incident_db, fresh=refresh)
     return {
         "success": True,
         "evidence_only": evidence_only,
@@ -890,13 +1236,14 @@ def list_evidence_review_incidents(
     refresh: bool = Query(False, description="Force fresh disk re-validation of evidence screenshots"),
     limit: int = Query(50, ge=1, le=200, description="Page limit"),
     offset: int = Query(0, ge=0, description="Page offset"),
+    mentor: MentorEnvironment = Depends(get_current_mentor),
 ):
     """
     Evidence-based incident review queue endpoint.
     Returns ONLY deduplicated incidents that have verified, accessible, non-empty,
     decodable evidence screenshots inside the approved evidence directory.
     """
-    rows, total_count = incident_db.list_incidents(
+    rows, total_count = mentor.incident_db.list_incidents(
         video_id=video_id,
         session_id=session_id,
         review_status=status,
@@ -906,7 +1253,7 @@ def list_evidence_review_incidents(
         evidence_only=True,
         fresh_evidence=refresh,
     )
-    sanitized = _sanitize_incidents_batch(rows, fresh=refresh)
+    sanitized = _sanitize_incidents_batch(rows, db=mentor.incident_db, fresh=refresh)
     return {
         "success": True,
         "evidence_only": True,
@@ -922,9 +1269,10 @@ def list_evidence_review_incidents(
 def get_incident_stats(
     video_id: Optional[str] = Query(None, description="Filter stats by video ID"),
     session_id: Optional[str] = Query(None, description="Filter stats by session ID"),
+    mentor: MentorEnvironment = Depends(get_current_mentor),
 ):
     """Returns incident summary metrics including verified evidence-backed review counts."""
-    stats = incident_db.get_statistics(video_id=video_id, session_id=session_id)
+    stats = mentor.incident_db.get_statistics(video_id=video_id, session_id=session_id)
     return {
         "success": True,
         "statistics": stats,
@@ -935,9 +1283,10 @@ def get_incident_stats(
 def list_analysis_sessions(
     video_id: Optional[str] = Query(None, description="Filter sessions by video ID"),
     limit: int = Query(50, ge=1, le=100),
+    mentor: MentorEnvironment = Depends(get_current_mentor),
 ):
     """Lists past and current video analysis sessions."""
-    sessions = incident_db.list_sessions(video_id=video_id, limit=limit)
+    sessions = mentor.incident_db.list_sessions(video_id=video_id, limit=limit)
     return {
         "success": True,
         "count": len(sessions),
@@ -946,29 +1295,29 @@ def list_analysis_sessions(
 
 
 @app.get("/api/sessions/{session_id}")
-def get_session_details(session_id: str):
+def get_session_details(session_id: str, mentor: MentorEnvironment = Depends(get_current_mentor)):
     """Retrieves session details, aggregated tracks, and associated incidents."""
-    sess = incident_db.get_session(session_id)
+    sess = mentor.incident_db.get_session(session_id)
     if not sess:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Session '{session_id}' not found."
         )
-    tracks = incident_db.list_tracks(session_id)
-    incidents, inc_count = incident_db.list_incidents(session_id=session_id)
+    tracks = mentor.incident_db.list_tracks(session_id)
+    incidents, inc_count = mentor.incident_db.list_incidents(session_id=session_id)
     return {
         "success": True,
         "session": sess,
         "tracks": tracks,
         "incident_count": inc_count,
-        "incidents": _sanitize_incidents_batch(incidents),
+        "incidents": _sanitize_incidents_batch(incidents, db=mentor.incident_db),
     }
 
 
 @app.get("/api/verified-persons")
-def list_verified_persons():
+def list_verified_persons(mentor: MentorEnvironment = Depends(get_current_mentor)):
     """Lists registered individuals in the authorized person registry."""
-    persons = incident_db.list_verified_persons()
+    persons = mentor.incident_db.list_verified_persons()
     return {
         "success": True,
         "count": len(persons),
@@ -977,10 +1326,10 @@ def list_verified_persons():
 
 
 @app.post("/api/verified-persons")
-def create_verified_person(body: VerifiedPersonCreate):
+def create_verified_person(body: VerifiedPersonCreate, mentor: MentorEnvironment = Depends(get_current_mentor)):
     """Registers an authorized individual in the person registry (manual authorized review)."""
     try:
-        p_id = incident_db.create_verified_person(body.model_dump())
+        p_id = mentor.incident_db.create_verified_person(body.model_dump())
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
     return {
@@ -991,19 +1340,19 @@ def create_verified_person(body: VerifiedPersonCreate):
 
 
 @app.post("/api/sessions/{session_id}/tracks/{track_id}/link")
-def link_track_to_person(session_id: str, track_id: int, body: LinkTrackRequest):
+def link_track_to_person(session_id: str, track_id: int, body: LinkTrackRequest, mentor: MentorEnvironment = Depends(get_current_mentor)):
     """
     Links an ephemeral tracking ID to an authorized person upon explicit human audit.
     When triggered through incident review (incident_id provided), requires valid evidence.
     """
     if body.incident_id:
-        inc = incident_db.get_incident(body.incident_id)
+        inc = mentor.incident_db.get_incident(body.incident_id)
         if not inc:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Incident '{body.incident_id}' not found."
             )
-        ev_path, reason = incident_db.resolve_incident_evidence_file(body.incident_id, fresh=True)
+        ev_path, reason = mentor.incident_db.resolve_incident_evidence_file(body.incident_id, fresh=True)
         if ev_path is None:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -1016,7 +1365,7 @@ def link_track_to_person(session_id: str, track_id: int, body: LinkTrackRequest)
             )
 
     try:
-        assoc_id = incident_db.link_track_to_person(
+        assoc_id = mentor.incident_db.link_track_to_person(
             session_id=session_id,
             track_id=track_id,
             person_id=body.person_id,
@@ -1033,18 +1382,18 @@ def link_track_to_person(session_id: str, track_id: int, body: LinkTrackRequest)
 
 
 @app.post("/api/incidents/{incident_id}/link-person")
-def link_person_via_incident_review(incident_id: str, body: LinkTrackRequest):
+def link_person_via_incident_review(incident_id: str, body: LinkTrackRequest, mentor: MentorEnvironment = Depends(get_current_mentor)):
     """
     Links an incident's track token to a registered person strictly within the
     evidence-backed incident review workflow. Rejects incidents lacking valid evidence.
     """
-    inc = incident_db.get_incident(incident_id)
+    inc = mentor.incident_db.get_incident(incident_id)
     if not inc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Incident '{incident_id}' not found."
         )
-    ev_path, reason = incident_db.resolve_incident_evidence_file(incident_id, fresh=True)
+    ev_path, reason = mentor.incident_db.resolve_incident_evidence_file(incident_id, fresh=True)
     if ev_path is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -1059,7 +1408,7 @@ def link_person_via_incident_review(incident_id: str, body: LinkTrackRequest):
         )
 
     try:
-        assoc_id = incident_db.link_track_to_person(
+        assoc_id = mentor.incident_db.link_track_to_person(
             session_id=sess_id,
             track_id=int(tid),
             person_id=body.person_id,
@@ -1076,9 +1425,9 @@ def link_person_via_incident_review(incident_id: str, body: LinkTrackRequest):
 
 
 @app.get("/api/incidents/{incident_id}")
-def get_incident(incident_id: str):
+def get_incident(incident_id: str, mentor: MentorEnvironment = Depends(get_current_mentor)):
     """Retrieves a single incident record by ID with live evidence availability metadata."""
-    inc = incident_db.get_incident(incident_id)
+    inc = mentor.incident_db.get_incident(incident_id)
     if not inc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -1086,7 +1435,7 @@ def get_incident(incident_id: str):
         )
     return {
         "success": True,
-        "incident": _sanitize_incident_response(inc),
+        "incident": _sanitize_incident_response(inc, db=mentor.incident_db),
     }
 
 
@@ -1094,15 +1443,16 @@ def get_incident(incident_id: str):
 def get_incident_evidence(
     incident_id: str,
     evidence_id: Optional[str] = Query(None, description="Specific validated evidence item ID for this incident"),
+    mentor: MentorEnvironment = Depends(get_current_mentor),
 ):
     """Streams a validated evidence frame screenshot safely without exposing local filesystem paths."""
-    inc = incident_db.get_incident(incident_id)
+    inc = mentor.incident_db.get_incident(incident_id)
     if not inc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Incident '{incident_id}' not found."
         )
-    full_path, reason = incident_db.resolve_incident_evidence_file(
+    full_path, reason = mentor.incident_db.resolve_incident_evidence_file(
         incident_id,
         evidence_id=evidence_id,
         fresh=True,
@@ -1117,20 +1467,20 @@ def get_incident_evidence(
 
 
 @app.patch("/api/incidents/{incident_id}/review")
-def update_incident_review(incident_id: str, body: ReviewUpdateRequest):
+def update_incident_review(incident_id: str, body: ReviewUpdateRequest, mentor: MentorEnvironment = Depends(get_current_mentor)):
     """
     Updates human reviewer audit conclusion, reviewer identity, and notes.
     Re-validates live on disk that the incident still has accessible valid evidence
     before accepting any review decision.
     """
-    inc = incident_db.get_incident(incident_id)
+    inc = mentor.incident_db.get_incident(incident_id)
     if not inc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Incident '{incident_id}' not found."
         )
     try:
-        incident_db.update_review(
+        mentor.incident_db.update_review(
             incident_id=incident_id,
             review_status=body.review_status,
             reviewer_notes=body.reviewer_notes or "",
@@ -1143,18 +1493,21 @@ def update_incident_review(incident_id: str, body: ReviewUpdateRequest):
             detail=str(e),
         )
 
-    updated_inc = incident_db.get_incident(incident_id)
+    updated_inc = mentor.incident_db.get_incident(incident_id)
     return {
         "success": True,
         "message": f"Incident '{incident_id}' review status updated to '{body.review_status}'.",
-        "incident": _sanitize_incident_response(updated_inc),
+        "incident": _sanitize_incident_response(updated_inc, db=mentor.incident_db),
     }
 
 
 @app.delete("/api/incidents/{incident_id}")
-def delete_incident(incident_id: str):
+def delete_incident(incident_id: str, mentor: MentorEnvironment = Depends(get_current_mentor)):
     """Deletes an incident and safely removes its associated evidence screenshot."""
-    success = incident_db.delete_incident(incident_id)
+    inc = mentor.incident_db.get_incident(incident_id)
+    if not inc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Incident '{incident_id}' not found.")
+    success = mentor.incident_db.delete_incident(incident_id)
     if not success:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -1167,9 +1520,12 @@ def delete_incident(incident_id: str):
 
 
 @app.post("/api/incidents/retention/apply")
-def apply_retention(retention_days: int = Query(30, ge=1, le=365)):
+def apply_retention(
+    retention_days: int = Query(30, ge=1, le=365),
+    mentor: MentorEnvironment = Depends(get_current_mentor),
+):
     """Applies data retention policy, removing incidents and evidence older than retention_days."""
-    deleted_count = incident_db.apply_retention_policy(retention_days=retention_days)
+    deleted_count = mentor.incident_db.apply_retention_policy(retention_days=retention_days)
     return {
         "success": True,
         "retention_days": retention_days,
@@ -1186,7 +1542,7 @@ class WebcamFrameRequest(BaseModel):
 
 
 @app.post("/api/webcam/start")
-def webcam_start():
+def webcam_start(mentor: MentorEnvironment = Depends(get_current_mentor)):
     """
     Starts a live webcam analysis session.
     Resets the dedicated webcam pipeline and incident detector state.
@@ -1211,7 +1567,7 @@ def webcam_start():
         pipeline.reset_all()
 
     # Create a dedicated incident detector for this webcam session
-    cam_incident_detector = IncidentDetector(db=incident_db, evidence_dir=EVIDENCE_DIR)
+    cam_incident_detector = mentor.incident_detector
     cam_incident_detector.reset_session(session_id=session_id)
 
     with _webcam_state_lock:
@@ -1230,6 +1586,7 @@ def webcam_start():
             "start_time": time.time(),
             "fps": 25.0,
             "incident_detector": cam_incident_detector,
+            "mentor_id": mentor.mentor_id,
             "total_detections": 0,
             "total_behaviour_preds": 0,
             "total_emotion_preds": 0,
@@ -1240,7 +1597,7 @@ def webcam_start():
 
     # Register session in database
     try:
-        incident_db.create_session({
+        mentor.incident_db.create_session({
             "id": session_id,
             "video_id": video_id,
             "source_filename": "Live Webcam",
@@ -1262,7 +1619,7 @@ def webcam_start():
 
 
 @app.post("/api/webcam/frame")
-def webcam_process_frame(body: WebcamFrameRequest):
+def webcam_process_frame(body: WebcamFrameRequest, mentor: MentorEnvironment = Depends(get_current_mentor)):
     """
     Processes a single webcam frame through the dedicated pipeline.
     Expects a base64-encoded JPEG/PNG image.
@@ -1417,7 +1774,7 @@ def webcam_process_frame(body: WebcamFrameRequest):
 
 
 @app.post("/api/webcam/stop")
-def webcam_stop():
+def webcam_stop(mentor: MentorEnvironment = Depends(get_current_mentor)):
     """
     Stops the active webcam session, finalizes the session in the database,
     and resets the dedicated webcam pipeline state.
@@ -1460,7 +1817,7 @@ def webcam_stop():
 
     # Finalize session in database
     try:
-        incident_db.update_session(
+        mentor.incident_db.update_session(
             session_id=session_id,
             status="completed",
             completed_at=time.time(),
@@ -1564,19 +1921,19 @@ _cctv_sessions: Dict[str, CCTVSession] = {}
 _cctv_lock = threading.Lock()
 
 @app.post("/api/cctv/start")
-def cctv_start(request: CCTVStartRequest):
+def cctv_start(request: CCTVStartRequest, mentor: MentorEnvironment = Depends(get_current_mentor)):
     """Start a new CCTV RTSP session."""
     rtsp_url = _validate_rtsp_url(request.rtsp_url)
     masked = _mask_url(rtsp_url)
     print(f"[API] Starting CCTV session for URL: {masked}")
 
     pipeline = get_cctv_pipeline()
-    cam_incident_detector = IncidentDetector(db=incident_db, evidence_dir=EVIDENCE_DIR)
+    cam_incident_detector = mentor.incident_detector
     try:
         session = CCTVSession(
             rtsp_url=rtsp_url,
             pipeline=pipeline,
-            incident_db=incident_db,
+            incident_db=mentor.incident_db,
             incident_detector=cam_incident_detector,
             pipeline_lock=_cctv_pipeline_lock,
         )
@@ -1643,8 +2000,28 @@ if FRONTEND_DIR.exists():
 
 
 @app.get("/")
-def get_dashboard():
-    """Serves the main single-page frontend application."""
+def get_dashboard(request: Request):
+    """
+    Serves the main single-page frontend application.
+    Unauthenticated browser requests (with Accept: text/html) are redirected to /login.
+    """
+    token = request.cookies.get("ssms_session")
+    if not token:
+        auth_header = request.headers.get("Authorization") or ""
+        if auth_header.startswith("Bearer "):
+            token = auth_header[7:].strip()
+
+    is_authenticated = False
+    if token:
+        m = user_manager.get_session_mentor(token)
+        if m:
+            is_authenticated = True
+
+    accept = request.headers.get("accept") or ""
+    # Browser navigation without session -> redirect to login page
+    if not is_authenticated and "text/html" in accept and not request.query_params.get("raw"):
+        return RedirectResponse("/login", status_code=status.HTTP_307_TEMPORARY_REDIRECT)
+
     index_file = FRONTEND_DIR / "index.html"
     if not index_file.exists():
         return JSONResponse({

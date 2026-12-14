@@ -30,6 +30,9 @@ if sys.stdout and hasattr(sys.stdout, "reconfigure"):
     except Exception:
         pass
 
+import os
+os.environ["SSMS_ANONYMOUS_ACCESS"] = "1"
+
 from fastapi.testclient import TestClient
 from backend.app.main import app
 
@@ -42,7 +45,7 @@ def test_dashboard_page():
     assert res.status_code == 200, f"Expected 200, got {res.status_code}"
     assert "Student Safety Monitoring System" in res.text, "Title missing in HTML"
     assert "videoDropzone" in res.text, "Dropzone missing in HTML"
-    assert "trackedPersonsGrid" in res.text, "Telemetry grid missing in HTML"
+    assert "incidentManagementSection" in res.text, "Incident management section missing in HTML"
     print("  --> [PASS] Dashboard HTML page successfully served.")
 
 

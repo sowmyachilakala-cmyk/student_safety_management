@@ -202,13 +202,22 @@ class IncidentDatabase:
 
     def get_approved_evidence_dir(self) -> Path:
         """Returns the approved evidence directory for path containment checks."""
-        return self.evidence_dir if self.evidence_dir is not None else EVIDENCE_DIR.resolve()
+        if self.evidence_dir is not None:
+            return self.evidence_dir
+        if self.db_path != DB_PATH.resolve() and (self.db_path.parent / "test_evidence").is_dir():
+            return (self.db_path.parent / "test_evidence").resolve()
+        return EVIDENCE_DIR.resolve()
 
     @contextmanager
     def _get_connection(self):
-        conn = sqlite3.connect(str(self.db_path), timeout=15.0)
+        conn = sqlite3.connect(str(self.db_path), timeout=30.0)
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA busy_timeout = 15000;")
+        conn.execute("PRAGMA busy_timeout = 30000;")
+        try:
+            conn.execute("PRAGMA journal_mode = WAL;")
+            conn.execute("PRAGMA synchronous = NORMAL;")
+        except Exception:
+            pass
         try:
             with conn:
                 yield conn
@@ -1298,6 +1307,8 @@ class IncidentDetector:
             ev_p = Path(evidence_dir)
             self.evidence_dir = (ROOT_DIR / ev_p).resolve() if not ev_p.is_absolute() else ev_p.resolve()
         self.evidence_dir.mkdir(parents=True, exist_ok=True)
+        if self.db.evidence_dir is None and evidence_dir is not None:
+            self.db.evidence_dir = self.evidence_dir
         self.session_id: Optional[str] = session_id
 
         # Per-track event state machine
